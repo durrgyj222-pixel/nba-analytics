@@ -6,6 +6,10 @@ on:
         description: 'Publish dashboard (enable only after successful test and Pages source switch)'
         type: boolean
         default: false
+      forecast_date:
+        description: 'Optional Eastern date YYYY-MM-DD (today or tomorrow)'
+        type: string
+        required: false
   schedule:
     - cron: '17 13 * * *'
 permissions:
@@ -37,6 +41,23 @@ jobs:
         run: python nba_cloud_refresh.py --self-test
       - name: Refresh and validate analytics
         run: python nba_cloud_refresh.py
+      - name: Forecast integration tests
+        run: python nba_phase6c.py --self-test
+      - name: Build forecast tab
+        env:
+          FORECAST_DATE: ${{ inputs.forecast_date }}
+        run: |
+          if [ -n "$FORECAST_DATE" ]; then
+            python nba_phase6c.py --date "$FORECAST_DATE"
+          else
+            python nba_phase6c.py
+          fi
+      - name: Archive research snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba-forecast-${{ github.run_id }}-${{ github.run_attempt }}
+          path: nba_run_archive/
+          if-no-files-found: error
       - name: Upload website
         if: github.event_name == 'schedule' || inputs.publish == true
         uses: actions/upload-pages-artifact@v3
