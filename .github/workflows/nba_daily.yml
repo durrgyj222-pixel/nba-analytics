@@ -1,0 +1,58 @@
+name: NBA daily analytics
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish dashboard (enable only after successful test and Pages source switch)'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 13 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: nba-daily-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TZ: America/New_York
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore completed game cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            nba_data/games
+            nba_data/phase2/scoreboards
+            nba_data/phase2/repair
+          key: nba-2026-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nba-2026-v1-
+      - name: Offline tests
+        run: python nba_cloud_refresh.py --self-test
+      - name: Refresh and validate analytics
+        run: python nba_cloud_refresh.py
+      - name: Upload website
+        if: github.event_name == 'schedule' || inputs.publish == true
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: nba_site
+  deploy:
+    if: github.event_name == 'schedule' || inputs.publish == true
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy validated dashboard
+        id: deployment
+        uses: actions/deploy-pages@v4
