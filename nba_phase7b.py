@@ -3,6 +3,7 @@ from collections import defaultdict
 from datetime import date
 from statistics import mean
 import numpy as np
+import nba_phase8 as rotation
 import nba_phase2 as p2
 import nba_phase3a as p3
 
@@ -31,7 +32,7 @@ def features(hist,team,opp,home,day):
         minutes=mean(float(r['minutes']) for r in recent)
         points=mean(float(r['pts']) for r in recent)
         x.extend([points-season,minutes-m,(minutes-m)*rate])
-    return x
+    return x+rotation.role(hist)
 
 def game_info(group):
     minutes=sum(float(r['minutes']) for r in group)
@@ -69,14 +70,14 @@ def training(rows,target):
     return samples,teams,players
 
 def fit(samples):
-    x=np.array([s[1] for s in samples],float)
+    x=np.array([s[1][:19] for s in samples],float)
     residual=np.array([s[2:4] for s in samples])-x[:,:2]
     center=x.mean(0); scale=x.std(0); scale[scale<1e-8]=1
     z=(x-center)/scale
     beta=np.linalg.solve(z.T@z+150*np.eye(z.shape[1]),z.T@residual)
     intercept=residual.mean(0)
     def predict(features):
-        a=np.asarray(features,float)
+        a=np.asarray(features,float)[:,:19]
         y=a[:,:2]+(a-center)/scale@beta+intercept
         if not np.isfinite(y).all(): raise ValueError('Invalid model output')
         return y.clip(0,[100,48])
@@ -100,6 +101,8 @@ def evaluate(samples):
 def enrich(rows,games,target,preds,injuries):
     samples,teams,players=training(rows,target)
     report=evaluate(samples)
+    rotation.validate(samples,report,fit)
+    enhanced=rotation.fit(samples) if len(samples)>=300 else None
     predict=fit(samples) if len(samples)>=300 else None
     schedule={g['game_id']:g for g in games}
     unavailable=defaultdict(set)
@@ -113,6 +116,8 @@ def enrich(rows,games,target,preds,injuries):
         hist=players[t,p]
         x=features(hist,teams[t],teams[opp],int(home),str(target))
         pts,mins=predict([x])[0] if predict else (x[0],x[1])
+        new_points,new_minutes=enhanced([x])[0] if enhanced else (pts,mins)
+        if report['rotation_minutes']: mins=new_minutes
         # Show a separate, conditional scenario. Pregame reports cannot be
         # reconstructed from final DNP flags, so never use them for validation.
         outs=unavailable[t]-{p}
@@ -125,14 +130,15 @@ def enrich(rows,games,target,preds,injuries):
                    for q in outs if players[t,q] and players[t,q][-1]['game_date']>=teams[t][-5:][0][0]]
         for minutes,q in sorted(teammates,reverse=True):
             if minutes<20: break
-            on,off=([float(a['pts']) for a in hist if statuses.get((t,q,a['game_id']))==status]
+            on,off=([a for a in hist if statuses.get((t,q,a['game_id']))==status]
                     for status in ('played','dnp'))
             if len(off)>=3 and len(on)>=5:
-                adjustment=(mean(off)-mean(on))*len(off)/(len(off)+10)
+
                 scenario=dict(teammate=players[t,q][-1]['player'],off=len(off),on=len(on),
-                              shift=round(adjustment,2))
+                              **rotation.scenario(on,off))
                 break
-        final=pts if report['use_model'] else x[0]
+        final={'Rotation':new_points,'Season':x[0],'Ridge':pts}[report['method']]
+        r.update(rotation_points=round(float(new_points),3),point_range=rotation.interval(final,report['widths']))
         r.update(absence_scenario=scenario,projected_points=round(float(final),3),ridge_points=round(float(pts),3) if predict else None,
                  projected_minutes=round(float(mins),2),rest_days=x[4],opponent_allowed=round(x[9],1),
                  unavailable=p in unavailable[t],missing_minutes=round(missing,1))

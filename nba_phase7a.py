@@ -70,7 +70,7 @@ def store(root,raw,manifest):
 
 def load(folder):
     raw=(folder/'forecast.json').read_bytes(); manifest=json.loads((folder/'manifest.json').read_bytes())
-    target=date.fromisoformat(folder.name)
+    target=date.fromisoformat(folder.parent.name if folder.name=="phase8" else folder.name)
     snap=p6b.validate_snapshot(json.loads(raw),target)
     if manifest['target']!=str(target) or manifest['sha256']!=digest(raw) or manifest['captured_utc']!=snap['captured_utc']:
         raise ValueError('Stored archive integrity failure: '+str(folder))
@@ -170,6 +170,9 @@ def main():
         store(root,raw,dict(target=str(p6c.SEED_DATE),sha256=sha,captured_utc=snap['captured_utc'],origin='original local capture (timestamp not independently attested)'))
     target=p6c.select_target(today,a.date,p6c.eligible)
     folder=root/str(target)
+    # Keep the original Phase 7 capture intact on migration day.
+    legacy=folder.exists() and 'method' not in load(folder)[1].get('model',{})
+    if legacy: folder=folder/'phase8'
     if folder.exists():
         raw,snap,manifest=load(folder)
         print('Reusing first archived snapshot:',target,manifest['sha256'])
@@ -177,7 +180,10 @@ def main():
         capture(target)
         raw=(p6.OUT/f'forecast_{target}.json').read_bytes();snap=p6b.validate_snapshot(json.loads(raw),target)
         manifest=dict(target=str(target),sha256=digest(raw),captured_utc=snap['captured_utc'],origin='cloud capture',run_id=os.getenv('GITHUB_RUN_ID'),run_attempt=os.getenv('GITHUB_RUN_ATTEMPT'),source_commit=os.getenv('GITHUB_SHA'))
-        store(root,raw,manifest)
+        if legacy:
+            write_once(folder/'forecast.json',raw)
+            write_once(folder/'manifest.json',json_bytes(manifest))
+        else: store(root,raw,manifest)
     # Verify target slate remains unchanged and pregame before display.
     schedule,_=p6.get_slate(target);current={gid:g for gid,(g,e) in schedule.items()}
     if set(current)!=set(g['game_id'] for g in snap['games']): raise ValueError('Slate changed')
@@ -187,7 +193,9 @@ def main():
     results=[];pending=[]
     for folder in sorted(root.iterdir()):
         if not folder.is_dir(): continue
-        dt=date.fromisoformat(folder.name);raw2,ss,mm=load(folder);gp=folder/'grade.json'
+        dt=date.fromisoformat(folder.name)
+        if (folder/'phase8').is_dir(): folder=folder/'phase8'
+        raw2,ss,mm=load(folder);gp=folder/'grade.json'
         if gp.exists():
             result=json.loads(gp.read_bytes())
             if result['target']!=str(dt) or result['forecast_sha256']!=mm['sha256'] or result['candidates']!=len(ss['forecasts']) or result['games']!=len(ss['games']): raise ValueError('Grade identity mismatch')
