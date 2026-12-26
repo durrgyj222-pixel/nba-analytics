@@ -106,6 +106,7 @@ def enrich(rows,games,target,preds,injuries):
     for i in injuries:
         if i['status'].lower() in ('out','suspension','suspended') and i['identity_check']=='SAME_TEAM_HISTORY_MATCH':
             unavailable[i['team_id']].add(i['player_id'])
+    statuses={(a['team_id'],a['player_id'],a['game_id']):p3.status(a) for a in rows}
     for r in preds:
         t,p=r['team_id'],r['player_id']; g=schedule[r['game_id']]
         home=t==g['home_id']; opp=g['away_id' if home else 'home_id']
@@ -117,8 +118,22 @@ def enrich(rows,games,target,preds,injuries):
         outs=unavailable[t]-{p}
         missing=sum(mean([float(a['minutes']) for a in players[t,q][-10:]])
                     for q in outs if players[t,q] and players[t,q][-1]['game_date']>=teams[t][-5:][0][0])
+        # Only compare games with a recorded DNP to positive-minute games.
+        # Missing box-score rows are unknown. Do not stack overlapping effects.
+        scenario=None
+        teammates=[(mean(float(a['minutes']) for a in players[t,q][-10:]),q)
+                   for q in outs if players[t,q] and players[t,q][-1]['game_date']>=teams[t][-5:][0][0]]
+        for minutes,q in sorted(teammates,reverse=True):
+            if minutes<20: break
+            on,off=([float(a['pts']) for a in hist if statuses.get((t,q,a['game_id']))==status]
+                    for status in ('played','dnp'))
+            if len(off)>=3 and len(on)>=5:
+                adjustment=(mean(off)-mean(on))*len(off)/(len(off)+10)
+                scenario=dict(teammate=players[t,q][-1]['player'],off=len(off),on=len(on),
+                              shift=round(adjustment,2))
+                break
         final=pts if report['use_model'] else x[0]
-        r.update(projected_points=round(float(final),3),ridge_points=round(float(pts),3) if predict else None,
+        r.update(absence_scenario=scenario,projected_points=round(float(final),3),ridge_points=round(float(pts),3) if predict else None,
                  projected_minutes=round(float(mins),2),rest_days=x[4],opponent_allowed=round(x[9],1),
                  unavailable=p in unavailable[t],missing_minutes=round(missing,1))
     return report

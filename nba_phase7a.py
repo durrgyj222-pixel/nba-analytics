@@ -145,10 +145,11 @@ def decorate(page,snap):
     else: info+=html.escape(m['reason'])
     info+='<p>Ridge must beat each baseline by over 0.02 points on the last 14 eligible dates. Forward accuracy is tracked separately.</p></div>'
     edits=[
+        ('No injury adjustments.', 'Headline estimate excludes injury adjustments.'),
         ('Archived scoring forecasts</h2>','Daily scoring forecasts</h2>'+info),
         ('a.team.localeCompare(b.team)||a.player.localeCompare(b.player)','Number(a.unavailable)-Number(b.unavailable)||b.projected_points-a.projected_points'),
         ("el('summary',r.player+' · '+r.team)","el('summary',r.player+' · '+r.team+' · '+(r.unavailable?'Reported out':r.projected_points.toFixed(1)+' pts')+(r.reported_status==='NO_MATCHING_REPORT'||r.unavailable?'':' · '+r.reported_status))"),
-        ("const stats=el('div',undefined,'statrow');for(const [k,v] of [['Season baseline'", """add(box,el('p',r.projected_minutes.toFixed(1)+' projected min · '+r.rest_days+(r.rest_days===5?'+':'')+' rest days · '+r.missing_minutes+' missing teammate min · '+r.opponent_allowed+' adjusted opponent points allowed per 48'));const stats=el('div',undefined,'statrow');for(const [k,v] of [['Season baseline'"""),
+        ("const stats=el('div',undefined,'statrow');for(const [k,v] of [['Season baseline'", """if(r.ridge_points!=null)add(box,el('p','Ridge estimate · '+r.ridge_points.toFixed(1)+' pts'));if(r.absence_scenario&&!r.unavailable){const z=r.absence_scenario;add(box,el('p','Exploratory estimate if '+z.teammate+' sits · '+Math.max(0,r.projected_points+z.shift).toFixed(1)+' pts. Based on '+z.off+' DNPs and '+z.on+' games played together, shrunk toward zero. Excluded from headline estimate.'))}add(box,el('p',r.projected_minutes.toFixed(1)+' projected min · '+r.rest_days+(r.rest_days===5?'+':'')+' rest days · '+r.missing_minutes+' missing teammate min · '+r.opponent_allowed+' adjusted opponent points allowed per 48'));const stats=el('div',undefined,'statrow');for(const [k,v] of [['Season baseline'"""),
         ('</script></body></html>',"""document.querySelector('button[data-tab="forecasts"]').click();</script></body></html>""")]
     for old,new in edits:
         if page.count(old)!=1: raise ValueError('Template mismatch: '+old)

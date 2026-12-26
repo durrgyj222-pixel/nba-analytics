@@ -24,6 +24,11 @@ def fixture():
     assert report['use_model'] and report['n']==336 and report['train']==624
     assert preds[0]['unavailable'] and preds[1]['missing_minutes']==20
     assert preds[-1]['missing_minutes']==0
+    conditional=[dict(r,did_not_play=1,pts='',minutes='') if r['player_id']=='10' and int(r['game_id'])<4 else r for r in rows]
+    alternative=base.make_rows(conditional,[g],target,injuries)
+    model.enrich(conditional,[g],target,alternative,injuries)
+    scenario=alternative[1]['absence_scenario']
+    assert scenario['off']==4 and scenario['on']==41 and scenario['teammate']=='Test 10'
     assert model.evaluate([])['use_model'] is False
     trials=model.training(rows,target)[0]
     assert not model.evaluate([(d,x,x[0],m,b,c) for d,x,y,m,b,c in trials])['use_model']
