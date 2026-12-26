@@ -36,3 +36,11 @@ with TemporaryDirectory() as root:
     assert trial()['records']==first['records'] and len(calls)==2
     assert 'fixture' not in next(Path(root).glob('*/*.json')).read_text()
 print('Phase 10 pregame, matching, price, archive and outage checks passed')
+
+from nba_phase10 import clean_key, provider_category, HTTPError
+from io import BytesIO
+assert clean_key(' ODDS_API_KEY = "testtoken" ')=='testtoken'
+assert clean_key('apiKey=testtoken')=='testtoken'
+for code,expected in [('INVALID_KEY','INVALID_KEY'),('DEACTIVATED_KEY','DEACTIVATED_KEY'),('secret','UNKNOWN')]:
+    body=json.dumps(dict(error_code=code,message='private')).encode()
+    assert provider_category(HTTPError('url',401,'error',{},BytesIO(body)))==expected

@@ -69,7 +69,7 @@ jobs:
           fi
       - name: Collect eligible pregame lines
         env:
-          ODDS_API_KEY: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '4d73c7462fd550c53d76162bf669c964adfca6c8')) && secrets.ODDS_API_KEY || '' }}
+          ODDS_API_KEY: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == 'c1b79819d82ba69a0b499baf8e0c7727dce5b0ec')) && secrets.ODDS_API_KEY || '' }}
         run: python nba_phase10.py
       - name: Verify rendered predictions in Chrome
         run: |
@@ -103,7 +103,7 @@ jobs:
             nba_site/index.html
           if-no-files-found: error
       - name: Save durable research history
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '4d73c7462fd550c53d76162bf669c964adfca6c8'))
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == 'c1b79819d82ba69a0b499baf8e0c7727dce5b0ec'))
         run: |
           git -C nba_history_store config user.name "github-actions[bot]"
           git -C nba_history_store config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -116,12 +116,12 @@ jobs:
             git -C nba_history_store push origin HEAD:forecast-history
           fi
       - name: Upload website
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '4d73c7462fd550c53d76162bf669c964adfca6c8'))
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == 'c1b79819d82ba69a0b499baf8e0c7727dce5b0ec'))
         uses: actions/upload-pages-artifact@v3
         with:
           path: nba_site
   deploy:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '4d73c7462fd550c53d76162bf669c964adfca6c8'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == 'c1b79819d82ba69a0b499baf8e0c7727dce5b0ec'))
     needs: build
     runs-on: ubuntu-latest
     permissions:

@@ -87,6 +87,22 @@ def extract(event,game,snap,now):
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
+def clean_key(value):
+    # Accept a copied assignment or quoted token, never a user-supplied endpoint.
+    value=value.strip().strip(chr(65279)+chr(8203)).strip()
+    value=re.sub(r'(?i)^(?:odds_api_key|api[_ ]?key)\s*[:=]\s*','',value)
+    return value.strip().strip(chr(34)+chr(39)+chr(96)).strip()
+
+def provider_category(exc):
+    # Never print raw HTTP errors, response messages, URLs, or secret values.
+    try:
+        code=json.loads(exc.read(16384)).get('error_code')
+    except (ValueError,AttributeError,OSError):
+        return 'UNKNOWN'
+    allowed=('MISSING_KEY','INVALID_KEY','DEACTIVATED_KEY','OUT_OF_USAGE_CREDITS',
+             'EXCEEDED_FREQ_LIMIT','INVALID_MARKET','INVALID_BOOKMAKERS','INVALID_REGION')
+    return code if code in allowed else 'UNKNOWN'
+
 def request(key,suffix=''):
     params={'apiKey':key}
     if suffix:params.update(bookmakers=BOOK,markets='player_points',oddsFormat='american')
@@ -108,6 +124,7 @@ def collect(snap,sha,archive,key,fetch=request,clock=lambda:datetime.now(timezon
         if len({r['id'] for r in records})!=len(records):raise ValueError('Duplicate observation')
         return dict(records=records,note=note,covered=len(locked),games=len(snap['games']),book=BOOK)
     if not pending:return status('All games sampled.')
+    key=clean_key(key)
     if not key:return status('Waiting for a data key. Automatic collection is inactive.')
     if not snap['model'].get('widths'):return status('Waiting for calibration.')
     try:
@@ -129,6 +146,7 @@ def collect(snap,sha,archive,key,fetch=request,clock=lambda:datetime.now(timezon
             with path.open('x') as f:json.dump(saved,f,allow_nan=False)
             locked.add(gid);records.extend(rows)
     except HTTPError as exc:
+        print('::warning::Line provider status',exc.code,provider_category(exc))
         return status('Provider HTTP '+str(exc.code)+'. No missing prices were inferred.')
     except (OSError,ValueError,TypeError,KeyError,IndexError):
         return status('Incomplete feed. Only verified matches are included.')
