@@ -1,0 +1,9 @@
+{
+  "target": "2026-12-27",
+  "sha256": "bef7294f0efba079fa88c863e459f68e0f309205f488af607d91b06f7786d377",
+  "captured_utc": "2026-12-26T18:06:31.803556+00:00",
+  "origin": "cloud capture",
+  "run_id": "51987177781",
+  "run_attempt": "1",
+  "source_commit": "f906f0c740899c547533885b5fb48cda4766fc63"
+}
