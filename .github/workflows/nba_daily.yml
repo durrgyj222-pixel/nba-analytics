@@ -103,7 +103,7 @@ jobs:
             nba_site/index.html
           if-no-files-found: error
       - name: Save durable research history
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '57ac80e2b192e13d8a2926afeb17a3b499862e4a'))
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '77ba7df59b8c985616952afc64e948ca7688c9fd'))
         run: |
           git -C nba_history_store config user.name "github-actions[bot]"
           git -C nba_history_store config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -116,13 +116,13 @@ jobs:
             git -C nba_history_store push origin HEAD:forecast-history
           fi
       - name: Upload website
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '57ac80e2b192e13d8a2926afeb17a3b499862e4a'))
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '77ba7df59b8c985616952afc64e948ca7688c9fd'))
         uses: actions/upload-pages-artifact@v3
         with:
           name: github-pages-${{ github.run_attempt }}
           path: nba_site
   deploy:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '57ac80e2b192e13d8a2926afeb17a3b499862e4a'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '77ba7df59b8c985616952afc64e948ca7688c9fd'))
     needs: build
     runs-on: ubuntu-latest
     permissions:

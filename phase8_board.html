@@ -23,6 +23,14 @@ main{max-width:1040px}#forecasts{font-variant-numeric:tabular-nums}
 #board th:nth-child(2){width:17%}#board :is(td,th):nth-child(n+5){display:none}
 #board .num{font-size:15px}#forecasts .filters>*{min-width:0;flex:1;width:45%;font-size:14px}#forecasts #fsearch{flex-basis:100%;font-size:16px}
 #board td button{overflow-wrap:anywhere}#board td small{font-size:11px}}
+#tiers{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}
+#tiers button{padding:6px 10px;font-size:13px;border-radius:18px}
+#tiers button[aria-pressed=true]{background:var(--accent);color:var(--bg);font-weight:700}
+#tiers strong{margin-right:5px;font-size:14px}
+#board .level{display:inline-block;font-size:12px;margin-top:4px;font-weight:600;line-height:1.5;color:var(--muted)}
+#board .High{color:#88eed5}#board .Medium{color:#b7cfff}
+#board .High,#board .Medium{border-left:2px solid currentColor;padding-left:6px}
+@media(max-width:600px){#tiers strong{width:100%}#tiers button{padding:7px 9px}}
 </style>
 <div class="topline"><h2>Daily scoring forecasts</h2><strong class="tag" id="boardday"></strong></div>
 <p id="capture" class="meta"></p>
@@ -31,6 +39,8 @@ main{max-width:1040px}#forecasts{font-variant-numeric:tabular-nums}
 <select id="fgame" aria-label="Filter matchup"><option value="">All games</option></select>
 <select id="availability" aria-label="Filter availability"><option value="all">All players</option><option value="in">Hide reported outs</option><option value="flag">Injury report</option><option value="scenario">Teammate scenarios</option></select>
 </div>
+<div id="tiers" role="group" aria-label="Confidence filters"><strong>Confidence</strong></div>
+<p class="meta">Confidence measures the gap from the saved points line relative to the scoring range. A larger gap doesn’t guarantee a win. Only matched automatic lines get a label.</p>
 <div class="topline meta"><p id="fcount" aria-live="polite"></p><span>Select a player for details</span></div>
 <div class="tablewrap"><table id="board" aria-label="Player scoring projections"><thead><tr id="cols"></tr></thead><tbody id="boardrows"></tbody></table><p id="empty" hidden>No players match these filters.</p></div>
 <p class="meta" id="rangeinfo"></p>

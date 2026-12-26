@@ -3,6 +3,20 @@ from pathlib import Path
 import subprocess,tempfile
 import nba_phase7a as app
 probe="""
+const daily=d.automatic.records.filter(r=>r.date===d.forecast_snapshot.target);
+const levels=new Map(daily.map(r=>[r.id,r.tier]));
+for(const tier of ['High','Medium','Low','No line','All']){
+ const btn=document.querySelector('#tiers button[data-tier="'+tier+'"]');
+ btn.click();
+ const wanted=d.forecast_snapshot.forecasts.filter(r=>tier==='All'||(levels.get(lineStudy.key(r))||'No line')===tier);
+ if($('boardrows').children.length!==wanted.length)throw Error('Wrong tier count');
+ if(tier==='High'&&wanted.length){
+   const player=$('boardrows').querySelector('button');
+   if(!player.innerText.includes('High · Line'))throw Error('Missing high badge');
+   player.click();
+   if(!$('boardrows').innerText.includes('Saved line'))throw Error('Missing comparison');
+ }
+}
 document.querySelector('[data-tab="lines"]').click();
 if(!$('autoLedger').textContent.includes('Synthetic probe')||!$('autoLedger').textContent.includes('Win')||!$('autoStats').textContent.includes('100.0%'))throw Error('Automatic grading failed');
 const pick=document.querySelector('#linePlayer option:not([disabled]):not([value=""])');

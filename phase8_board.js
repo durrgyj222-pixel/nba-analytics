@@ -1,5 +1,27 @@
 (()=>{
 const fs=d.forecast_snapshot, model=fs.model, games=new Map(fs.games.map(g=>[g.game_id,g]));
+const market=new Map((d.automatic?.records||[]).filter(x=>x.date===fs.target).map(x=>[x.id,x]));
+const lookup=r=>market.get([r.game_id,r.team_id,r.player_id].join('/'));
+const tierOf=r=>lookup(r)?.tier||'No line';
+const tiers=['All','High','Medium','Low','Tie','No line'];
+const initial=new URLSearchParams(location.search).get('confidence');
+let active=tiers.includes(initial)?initial:'All';
+const controls=new Map();
+for(const name of tiers){
+ const n=name==='All'?fs.forecasts.length:fs.forecasts.filter(r=>tierOf(r)===name).length;
+ if(name==='Tie'&&!n)continue;
+ const btn=el('button',name+' · '+n);
+ btn.dataset.tier=name;btn.onclick=()=>{
+  active=name;renderBoard();
+  if(location.protocol==='https:'||location.protocol==='http:'){
+   const url=new URL(location.href);
+   if(active==='All')url.searchParams.delete('confidence');else url.searchParams.set('confidence',active);
+   history.replaceState(null,'',url);
+  }
+ };
+ controls.set(name,btn);add($('tiers'),btn);
+}
+if(!controls.has(active))active='All';
 const stamp=s=>new Date(s).toLocaleString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const f=v=>v==null?'—':v.toFixed(1), signed=v=>(v>0?'+':'')+f(v);
 const flagged=r=>r.reported_status!=='NO_MATCHING_REPORT';
@@ -20,6 +42,12 @@ for(const [field,title] of columns){
 }
 function expand(r,box){
  const g=games.get(r.game_id), z=r.absence_scenario;
+ const match=lookup(r);
+ if(match){
+  const diff=match.projection-match.line;
+  add(box,el('p',match.tier+' · Model '+match.projection.toFixed(2)+' pts · Saved line '+match.line+' · Gap '+(diff>0?'+':'')+diff.toFixed(2)+' pts','tag'),
+   el('small','DraftKings via The Odds API · Captured '+stamp(match.saved)+' ET'));
+ }else add(box,el('p','No matched automatic points line for this player.','muted'));
  add(box,el('strong',gameLabel(g)+' · '+stamp(g.tipoff_utc)+' ET'),
  el('p','Season '+f(r.season_ppg)+' · Last 10 '+f(r.recent_ppg)+' · Minutes × rate '+f(r.minutes_rate_prediction)),
  el('p','Ridge '+f(r.ridge_points)+' · Rotation '+f(r.rotation_points)+' · Recent minutes '+f(r.recent_minutes)),
@@ -29,7 +57,8 @@ function expand(r,box){
 }
 function renderBoard(){
  const q=$('fsearch').value.toLowerCase().trim(),gid=$('fgame').value,filter=$('availability').value;
- const rows=fs.forecasts.filter(r=>(!gid||gid===r.game_id)&&(r.player+' '+r.team).toLowerCase().includes(q)&&
+ for(const [name,btn] of controls)btn.setAttribute('aria-pressed',String(active===name));
+ const rows=fs.forecasts.filter(r=>(active==='All'||tierOf(r)===active)&&(!gid||gid===r.game_id)&&(r.player+' '+r.team).toLowerCase().includes(q)&&
  (filter==='all'||filter==='in'&&!r.unavailable||filter==='flag'&&flagged(r)||filter==='scenario'&&r.absence_scenario&&!r.unavailable));
  rows.sort((a,b)=>Number(a.unavailable)-Number(b.unavailable)||dir*(typeof a[key]==='string'?a[key].localeCompare(b[key]):a[key]-b[key])||a.player.localeCompare(b.player));
  columns.forEach(([k],i)=>$('cols').children[i].setAttribute('aria-sort',k===key?(dir>0?'ascending':'descending'):'none'));
@@ -40,6 +69,8 @@ function renderBoard(){
  const tr=el('tr'),name=el('td'),button=el('button',r.player),out=r.unavailable;
  const flag=flagged(r)?r.reported_status:'Unknown';
  add(button,el('small',r.team+(games.get(r.game_id).home_id===r.team_id?' vs ':' @ ')+r.opponent+(flagged(r)?' · '+flag:''),flagged(r)?'status':''));
+ const match=lookup(r);
+ if(match)add(button,el('span',match.tier+' · Line '+match.line,'level '+match.tier));
  button.setAttribute('aria-expanded','false');add(name,button);
  add(tr,name,el('td',out?'Out':f(r.projected_points),out?'status':'num'),el('td',out||!r.point_range?'—':r.point_range.join('–')),
  el('td',out?'—':f(r.projected_minutes)),el('td',f(r.recent_ppg)),el('td',flag,flagged(r)?'status':'muted'));
