@@ -9,7 +9,20 @@
 #lines select{width:100%}#lines p{font-size:14px}#lines small{display:block}
 #receipt{color:var(--accent)}#lines .scroll{max-height:55vh}
 </style>
-<h2>High-confidence results</h2>
+<h2>Automatic line study</h2>
+<p id="autoState" class="muted">Checking feed status…</p>
+<div class="grid" id="autoStats"></div>
+<p id="autoEvidence"></p>
+<p class="muted">The High group requires a gap of at least half the 80% range radius. Confidence describes the size of the gap. Outcomes from the same game or player can be correlated, making the interval too narrow.</p>
+<div class="scroll"><table><thead><tr><th>Group</th><th>W–L</th><th>Hit rate</th><th>Return</th><th>Pending</th><th>Push</th><th>Excluded</th></tr></thead><tbody id="autoGroups"></tbody></table></div>
+<details><summary>Automatic study rules</summary>
+<p>Source: The Odds API · DraftKings · full-game player points. One pregame snapshot per matched game, using the same scoring forecast saved for that date. The first valid sample stays locked. Games without matched lines have no observations.</p>
+<p>Both sides must have prices for the same line. Ambiguous names, missing markets, players listed out at forecast capture and prices over an hour old are skipped. Final scores come from the dashboard’s grading run. Results assume positive playing time. This can differ from book settlement rules.</p>
+<p>Return is the average hypothetical net result per unit risked on priced decisions. Pushes, ties, DNPs and unresolved records do not count as decisions. The season comparison checks direction only. Manual entries below never enter this sample.</p>
+</details>
+<details><summary>Latest automatic observations · up to 300</summary><div class="scroll"><table><thead><tr><th>Player</th><th>Group</th><th>Model</th><th>Line</th><th>Side</th><th>Price</th><th>Final</th><th>Result</th><th>Captured ET</th></tr></thead><tbody id="autoLedger"></tbody></table></div></details>
+<h2>Manual study · this browser</h2>
+
 <div class="grid" id="highstats"></div>
 <p id="evidence"></p>
 <p class="muted">The high group starts when the forecast is at least half the model’s typical 80% range radius away from the line. This measures disagreement with the line. Its win rate is still being tested.</p>

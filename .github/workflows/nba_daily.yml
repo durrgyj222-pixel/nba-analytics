@@ -56,6 +56,7 @@ jobs:
           python nba_phase7a.py --self-test
           python test_phase7.py
           node test_phase9.js
+          python test_phase10.py
           python -c "import nba_phase6c as c; c.checked_seed(c.ROOT / 'forecast_2026-12-12.json', c.SEED_DATE)"
       - name: Build forecast tab
         env:
@@ -66,6 +67,10 @@ jobs:
           else
             python nba_phase7a.py --history nba_history_store/history
           fi
+      - name: Collect eligible pregame lines
+        env:
+          ODDS_API_KEY: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '4d73c7462fd550c53d76162bf669c964adfca6c8')) && secrets.ODDS_API_KEY || '' }}
+        run: python nba_phase10.py
       - name: Verify rendered predictions in Chrome
         run: |
           google-chrome --headless --disable-gpu --disable-dev-shm-usage --dump-dom "file://$PWD/nba_site/index.html" > "$RUNNER_TEMP/dashboard.html"
@@ -76,6 +81,8 @@ jobs:
           snap=read_dashboard(Path('nba_site/index.html'))['forecast_snapshot']
           dom=(Path(os.environ['RUNNER_TEMP'])/'dashboard.html').read_text()
           assert '<section id="forecasts">' in dom
+          assert 'The 53% target is untested.' in dom or 'Wilson interval: ' in dom
+          assert 'Checking feed status…' not in dom
           rows=dom.split('<tbody id="boardrows">')[1].split('</tbody>')[0]
           assert rows.count('<tr>')==len(snap['forecasts'])
           assert snap['model']['method'] in dom and 'Assumes the player plays.' in dom
@@ -96,11 +103,12 @@ jobs:
             nba_site/index.html
           if-no-files-found: error
       - name: Save durable research history
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '8bff701146e80eed17c802536202ce95face9d28'))
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '4d73c7462fd550c53d76162bf669c964adfca6c8'))
         run: |
           git -C nba_history_store config user.name "github-actions[bot]"
           git -C nba_history_store config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C nba_history_store add -- history/
+          if [ -d nba_history_store/history_lines ]; then git -C nba_history_store add -- history_lines/; fi
           if git -C nba_history_store diff --cached --quiet; then
             echo "No new history to save"
           else
@@ -108,12 +116,12 @@ jobs:
             git -C nba_history_store push origin HEAD:forecast-history
           fi
       - name: Upload website
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '8bff701146e80eed17c802536202ce95face9d28'))
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '4d73c7462fd550c53d76162bf669c964adfca6c8'))
         uses: actions/upload-pages-artifact@v3
         with:
           path: nba_site
   deploy:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '8bff701146e80eed17c802536202ce95face9d28'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '4d73c7462fd550c53d76162bf669c964adfca6c8'))
     needs: build
     runs-on: ubuntu-latest
     permissions:

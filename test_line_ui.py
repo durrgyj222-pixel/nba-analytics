@@ -4,6 +4,7 @@ import subprocess,tempfile
 import nba_phase7a as app
 probe="""
 document.querySelector('[data-tab="lines"]').click();
+if(!$('autoLedger').textContent.includes('Synthetic probe')||!$('autoLedger').textContent.includes('Win')||!$('autoStats').textContent.includes('100.0%'))throw Error('Automatic grading failed');
 const pick=document.querySelector('#linePlayer option:not([disabled]):not([value=""])');
 if(!pick)throw Error('Missing pregame candidate');
 $('linePlayer').value=pick.value;
@@ -28,6 +29,11 @@ assert app.line_results({'forecasts':[sample]},dict(rows=[dict(sample,actual_poi
 with tempfile.TemporaryDirectory() as temp:
     path=Path(temp)/'check.html'
     page=Path('nba_site/index.html').read_text()
+    # Isolate an automatic sample from the manual form and the published payload.
+    page=page.replace('const auto=d.automatic;', '''
+    d.line_scores['sample-only']=22;
+    const auto={covered:1,games:1,records:[{game:'sample',id:'sample-only',tier:'High',side:1,over:-110,under:null,player:'Synthetic probe',line:19.5,projection:25,season:18,date:'2026-01-01',saved:'2026-01-01T12:00:00Z'}]};
+    ''')
     path.write_text(page.replace('</body>', '<script>'+probe+'</script></body>'))
     dom=subprocess.check_output(['google-chrome','--headless','--disable-gpu','--disable-dev-shm-usage',
         '--user-data-dir='+temp+'/profile','--dump-dom',path.as_uri()],timeout=60,text=True)

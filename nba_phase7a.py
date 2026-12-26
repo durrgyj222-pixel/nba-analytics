@@ -147,9 +147,9 @@ def decorate(page,snap):
     def asset(file): return Path(__file__).with_name(file).read_text(encoding='utf-8')
     tab='<button data-tab="lines" aria-selected="false">Line study</button>'
     page=page.replace('</nav>',tab+'</nav>',1).replace('<footer id="footer">',asset('phase9.html')+'<footer id="footer">',1)
-    scripts=asset('phase9_stats.js')+'\n'+asset('phase9_ui.js')
+    scripts=asset('phase9_stats.js')+'\n'+asset('phase10_ui.js')+'\n'+asset('phase9_ui.js')
     page=page.replace('</script></body></html>',scripts+'\n</script></body></html>',1)
-    return page.replace('Research dashboard / v0.3','Research dashboard / v0.5')
+    return page.replace('Research dashboard / v0.3','Research dashboard / v0.6')
 
 
 def line_results(snap,result):
