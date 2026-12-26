@@ -20,7 +20,9 @@ for(const tier of ['High','Medium','Low','No line','All']){
 document.querySelector('[data-tab="lines"]').click();
 if(!$('autoLedger').textContent.includes('Synthetic probe')||!$('autoLedger').textContent.includes('Win')||!$('autoStats').textContent.includes('100.0%'))throw Error('Automatic grading failed');
 const pick=document.querySelector('#linePlayer option:not([disabled]):not([value=""])');
-if(!pick)throw Error('Missing pregame candidate');
+if(!pick){
+ if(d.forecast_snapshot.forecasts.some(r=>!r.unavailable&&!d.closed_games.includes(r.game_id)&&Date.parse(r.tipoff_utc)>Date.now()))throw Error('Missing pregame candidate');
+}else{
 $('linePlayer').value=pick.value;
 $('lineValue').value='45.5';
 $('sourceName').value='UI test';
@@ -35,6 +37,7 @@ if($('ledger').children.length!==1||!$('receipt').textContent.includes('already'
 d.line_scores[pick.value]=45;
 $('logFilter').dispatchEvent(new Event('change'));
 if(!$('ledger').textContent.match(/Win|Loss/))throw Error('Missing result');
+}
 document.documentElement.dataset.lineStudy='passed';
 """
 sample=dict(game_id='1',team_id='2',player_id='3')

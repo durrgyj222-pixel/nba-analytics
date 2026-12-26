@@ -8,7 +8,7 @@
  const blank=el('option','Select a player');blank.value='';add($('linePlayer'),blank);
  for(const r of roster){
    const o=el('option',r.player+' · '+r.team+' vs '+r.opponent);o.value=S.key(r);
-   o.disabled=Date.parse(r.tipoff_utc)<=Date.now();add($('linePlayer'),o);
+   o.disabled=(d.closed_games||[]).includes(r.game_id)||Date.parse(r.tipoff_utc)<=Date.now();add($('linePlayer'),o);
  }
  function renderLog(){
    const log=read(),rows=log.map(r=>S.grade(r,scores)),high=rows.filter(r=>r.tier==='High'),a=S.summary(high);
@@ -34,6 +34,7 @@
    if(!inputs.length)throw Error('Enter at least one row.');
    for(const [r,line,over,under] of inputs){
      if(!r)throw Error('Select a matching player.');
+     if((d.closed_games||[]).includes(r.game_id))throw Error('Game closed for new lines.');
      if(keys.has(S.key(r)))throw Error(r.player+' already has a line for this game.');
      const item=S.record(r,line,over,under,$('sourceName').value,fs,d.forecast_sha256,now);
      keys.add(item.id);log.push(item);

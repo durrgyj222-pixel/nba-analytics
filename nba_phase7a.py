@@ -161,6 +161,13 @@ def line_results(snap,result):
     return outcomes
 
 
+def display_date(root,today,requested,eligible):
+    # A validated pregame snapshot remains viewable for its whole Eastern date.
+    def available(day):
+        return (root/str(day)/'forecast.json').is_file() or eligible(day)
+    return p6c.select_target(today,requested,available)
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--self-test',action='store_true');ap.add_argument('--history',type=Path);ap.add_argument('--date',type=date.fromisoformat);a=ap.parse_args()
     if a.self_test: self_test();return
@@ -172,12 +179,13 @@ def main():
     if not (root/str(p6c.SEED_DATE)).exists():
         raw,snap,sha=p6c.checked_seed(seed,p6c.SEED_DATE)
         store(root,raw,dict(target=str(p6c.SEED_DATE),sha256=sha,captured_utc=snap['captured_utc'],origin='original local capture (timestamp not independently attested)'))
-    target=p6c.select_target(today,a.date,p6c.eligible)
+    target=display_date(root,today,a.date,p6c.eligible)
     folder=root/str(target)
     # Keep the original Phase 7 capture intact on migration day.
     legacy=folder.exists() and 'method' not in load(folder)[1].get('model',{})
     if legacy: folder=folder/'phase8'
-    if folder.exists():
+    reused=folder.exists()
+    if reused:
         raw,snap,manifest=load(folder)
         print('Reusing first archived snapshot:',target,manifest['sha256'])
     else:
@@ -193,7 +201,7 @@ def main():
     if set(current)!=set(g['game_id'] for g in snap['games']): raise ValueError('Slate changed')
     for g in snap['games']:
         if any(current[g['game_id']][k]!=g[k] for k in ('home_id','away_id','tipoff_utc')): raise ValueError('Schedule changed')
-    p6.pregame(list(current.values()),p6.now())
+    if not reused: p6.pregame(list(current.values()),p6.now())
     results=[];pending=[];line_scores={}
     for folder in sorted(root.iterdir()):
         if not folder.is_dir(): continue
@@ -212,8 +220,10 @@ def main():
         result['forecast_sha256']=mm['sha256'];write_once(gp,json_bytes(result));results.append(result)
         line_scores.update(line_results(ss,result))
         print('GRADED:',dt,result['graded'],'/',result['candidates'])
-    p6.pregame(list(current.values()),p6.now())
+    if not reused: p6.pregame(list(current.values()),p6.now())
     path=p4.SITE/'index.html'; data=p6b.read_dashboard(path)
+    data['closed_games']=[gid for gid,g in current.items()
+        if g['completed'] or g['state']!='pre' or p6.utc(g['tipoff_utc'])<=p6.now()]
     data['line_scores']=line_scores
     page=p6b.render(data,snap,manifest['sha256']).replace('Research dashboard / v0.2 preview','Research dashboard / v0.3')
     page=decorate(render_history(page,results,pending),snap);tmp=path.with_suffix('.tmp');tmp.write_text(page,encoding='utf-8');tmp.replace(path)
@@ -224,6 +234,13 @@ def main():
 
 def self_test():
     p6c.self_test()
+    with TemporaryDirectory() as temp:
+        root=Path(temp); day=date(2026,12,26); tomorrow=date(2026,12,27)
+        assert display_date(root,day,None,lambda d:d==tomorrow)==tomorrow
+        (root/str(day)).mkdir()
+        (root/str(day)/'forecast.json').touch()
+        assert display_date(root,day,None,lambda d:d==tomorrow)==day
+        assert display_date(root,day,tomorrow,lambda d:d==tomorrow)==tomorrow
     target=date(2020,12,12);g=dict(game_id='g',tipoff_utc='2020-12-12T22:00:00Z',home_id='1',away_id='2',home_team='A',away_team='B',state='pre',completed=False)
     r=dict(game_id='g',game_date=str(target),tipoff_utc=g['tipoff_utc'],player_id='p',player='Fictional',team_id='1',team='A',history_games=5,last_played='2020-12-10',recent_minutes=25,reported_status='NO_MATCHING_REPORT',**{k:12.5 for k in p6.MODELS})
     snap=dict(version='6a-v1',target=str(target),captured_utc='2020-12-11T07:00:00Z',history_end='2020-12-10',injury_capture_utc=None,games=[g],forecasts=[r])

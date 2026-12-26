@@ -22,11 +22,12 @@ for(const name of tiers){
  controls.set(name,btn);add($('tiers'),btn);
 }
 if(!controls.has(active))active='All';
+const closed=g=>(d.closed_games||[]).includes(g.game_id)||Date.parse(g.tipoff_utc)<=Date.now();
 const stamp=s=>new Date(s).toLocaleString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const f=v=>v==null?'—':v.toFixed(1), signed=v=>(v>0?'+':'')+f(v);
 const flagged=r=>r.reported_status!=='NO_MATCHING_REPORT';
 const gameLabel=g=>g.away_team+' @ '+g.home_team;
-$('boardday').textContent=fs.target+' · '+games.size+' games';
+$('boardday').textContent=fs.target+' · '+games.size+' games'+(fs.games.some(closed)?' · Pregame archive':'');
 $('capture').textContent='Captured '+stamp(fs.captured_utc)+' ET · '+model.method+' points estimate · Assumes the player plays. Availability is unconfirmed.';
 $('digest').textContent='Archive SHA-256 · '+d.forecast_sha256;
 for(const g of [...games.values()].sort((a,b)=>a.tipoff_utc.localeCompare(b.tipoff_utc))){
@@ -48,7 +49,7 @@ function expand(r,box){
   add(box,el('p',match.tier+' · Model '+match.projection.toFixed(2)+' pts · Saved line '+match.line+' · Gap '+(diff>0?'+':'')+diff.toFixed(2)+' pts','tag'),
    el('small','DraftKings via The Odds API · Captured '+stamp(match.saved)+' ET'));
  }else add(box,el('p','No matched automatic points line for this player.','muted'));
- add(box,el('strong',gameLabel(g)+' · '+stamp(g.tipoff_utc)+' ET'),
+ add(box,el('strong',gameLabel(g)+' · '+stamp(g.tipoff_utc)+' ET'+(closed(g)?' · Archived before tipoff':'')),
  el('p','Season '+f(r.season_ppg)+' · Last 10 '+f(r.recent_ppg)+' · Minutes × rate '+f(r.minutes_rate_prediction)),
  el('p','Ridge '+f(r.ridge_points)+' · Rotation '+f(r.rotation_points)+' · Recent minutes '+f(r.recent_minutes)),
  el('p',r.rest_days+(r.rest_days===5?'+':'')+' team rest days · Opponent allows '+f(r.opponent_allowed)+' adjusted points per 48 min · Last played '+r.last_played,'muted'),

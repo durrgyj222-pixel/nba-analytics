@@ -119,11 +119,11 @@ def collect(snap,sha,archive,key,fetch=request,clock=lambda:datetime.now(timezon
             if saved['hash']!=sha:raise ValueError('Mismatched forecast version')
             locked.add(saved['game'])
         records.extend(saved['rows'])
-    pending=[g for g in snap['games'] if g['game_id'] not in locked]
+    pending=[g for g in snap['games'] if g['game_id'] not in locked and g['game_id'] not in snap.get('closed_games',[])]
     def status(note):
         if len({r['id'] for r in records})!=len(records):raise ValueError('Duplicate observation')
         return dict(records=records,note=note,covered=len(locked),games=len(snap['games']),book=BOOK)
-    if not pending:return status('All games sampled.')
+    if not pending:return status('All games sampled.' if len(locked)==len(snap['games']) else 'Showing saved lines. No open games remain to sample.')
     key=clean_key(key)
     if not key and locked:return status('Showing archived pregame lines. Missing markets are skipped.')
     if not key:return status('Waiting for a data key. Automatic collection is inactive.')
@@ -157,7 +157,9 @@ if __name__=='__main__':
     import nba_phase6b as view
     path=Path('nba_site/index.html')
     data=view.read_dashboard(path)
-    sample=collect(data['forecast_snapshot'],data['forecast_sha256'],'nba_history_store/history_lines',
+    # Closed games stay visible with their original lines, but cannot get new lines.
+    snapshot=dict(data['forecast_snapshot'],closed_games=data.get('closed_games',[]))
+    sample=collect(snapshot,data['forecast_sha256'],'nba_history_store/history_lines',
                    os.environ.get('ODDS_API_KEY','').strip())
     print('Line study:',sample['note'],'Games:',sample['covered'],'of',sample['games'])
     page=path.read_text()
