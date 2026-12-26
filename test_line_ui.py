@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess,tempfile
 import nba_phase7a as app
 probe="""
-const daily=d.automatic.records.filter(r=>r.date===d.forecast_snapshot.target);
+const daily=(d.automatic.latest||d.automatic.records).filter(r=>r.date===d.forecast_snapshot.target);
 const levels=new Map(daily.map(r=>[r.id,r.tier]));
 for(const tier of ['High','Medium','Low','No line','All']){
  const btn=document.querySelector('#tiers button[data-tier="'+tier+'"]');

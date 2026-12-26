@@ -34,6 +34,11 @@ with TemporaryDirectory() as root:
     first=trial()
     assert calls==['','/abc/odds'] and first['covered']==1
     assert trial()['records']==first['records'] and len(calls)==2
+    for item in outcomes:item['point']=22.5
+    refreshed=collect(snap,'sha',root,'fixture',fake,lambda:utc('2026-12-26T12:03:00Z'),refresh=True)
+    assert refreshed['records']==first['records'] and refreshed['latest'][0]['line']==22.5
+    assert trial()['latest']==refreshed['latest']
+    assert len(calls)==4
     assert 'fixture' not in next(Path(root).glob('*/*.json')).read_text()
 print('Phase 10 pregame, matching, price, archive and outage checks passed')
 

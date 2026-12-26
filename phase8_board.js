@@ -1,6 +1,6 @@
 (()=>{
 const fs=d.forecast_snapshot, model=fs.model, games=new Map(fs.games.map(g=>[g.game_id,g]));
-const market=new Map((d.automatic?.records||[]).filter(x=>x.date===fs.target).map(x=>[x.id,x]));
+const market=new Map((d.automatic?.latest||d.automatic?.records||[]).filter(x=>x.date===fs.target).map(x=>[x.id,x]));
 const lookup=r=>market.get([r.game_id,r.team_id,r.player_id].join('/'));
 const tierOf=r=>lookup(r)?.tier||'No line';
 const tiers=['All','High','Medium','Low','Tie','No line'];
@@ -28,7 +28,7 @@ const f=v=>v==null?'—':v.toFixed(1), signed=v=>(v>0?'+':'')+f(v);
 const flagged=r=>r.reported_status!=='NO_MATCHING_REPORT';
 const gameLabel=g=>g.away_team+' @ '+g.home_team;
 $('boardday').textContent=fs.target+' · '+games.size+' games'+(fs.games.some(closed)?' · Pregame archive':'');
-$('capture').textContent='Captured '+stamp(fs.captured_utc)+' ET · '+model.method+' points estimate · Assumes the player plays. Availability is unconfirmed.';
+$('capture').textContent='Model captured '+stamp(fs.captured_utc)+' ET · '+model.method+' points estimate · Assumes the player plays. Availability is unconfirmed.';
 $('digest').textContent='Archive SHA-256 · '+d.forecast_sha256;
 for(const g of [...games.values()].sort((a,b)=>a.tipoff_utc.localeCompare(b.tipoff_utc))){
  const o=el('option',gameLabel(g));o.value=g.game_id;add($('fgame'),o)
@@ -71,7 +71,7 @@ function renderBoard(){
  const flag=flagged(r)?r.reported_status:'Unknown';
  add(button,el('small',r.team+(games.get(r.game_id).home_id===r.team_id?' vs ':' @ ')+r.opponent+(flagged(r)?' · '+flag:''),flagged(r)?'status':''));
  const match=lookup(r);
- if(match)add(button,el('span',match.tier+' · Line '+match.line,'level '+match.tier));
+ if(match)add(button,el('span',match.tier+' · Line '+match.line+' · '+stamp(match.saved).split(', ').pop()+' ET','level '+match.tier));
  button.setAttribute('aria-expanded','false');add(name,button);
  add(tr,name,el('td',out?'Out':f(r.projected_points),out?'status':'num'),el('td',out||!r.point_range?'—':r.point_range.join('–')),
  el('td',out?'—':f(r.projected_minutes)),el('td',f(r.recent_ppg)),el('td',flag,flagged(r)?'status':'muted'));
