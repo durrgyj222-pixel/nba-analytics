@@ -125,6 +125,7 @@ def collect(snap,sha,archive,key,fetch=request,clock=lambda:datetime.now(timezon
         return dict(records=records,note=note,covered=len(locked),games=len(snap['games']),book=BOOK)
     if not pending:return status('All games sampled.')
     key=clean_key(key)
+    if not key and locked:return status('Showing archived pregame lines. Missing markets are skipped.')
     if not key:return status('Waiting for a data key. Automatic collection is inactive.')
     if not snap['model'].get('widths'):return status('Waiting for calibration.')
     try:
