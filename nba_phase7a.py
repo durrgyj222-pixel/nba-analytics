@@ -34,6 +34,7 @@ def capture(target):
     if not preds: raise ValueError('No eligible historical candidate players')
     if set(r['game_id'] for r in preds)!=set(g['game_id'] for g in games): raise ValueError('At least one game has no historical candidates')
     model=enrich(rows,games,target,preds,injuries)
+    print("PHASE 7 VALIDATION",json.dumps(model,ensure_ascii=True))
     stamp=p6.now(); p6.pregame(games,stamp)
     if istamp and p6.utc(istamp)>stamp: raise ValueError('Future injury snapshot')
     payload=dict(model=model,version='6a-v1',target=str(target),captured_utc=stamp.isoformat(),history_end=str(end),history_games=ng,unsettled_history=unsettled,input_hashes=hashes,injury_capture_utc=istamp,excluded_event_types=skipped,games=games,forecasts=preds)
@@ -202,7 +203,7 @@ def main():
     page=decorate(render_history(page,results,pending),snap);tmp=path.with_suffix('.tmp');tmp.write_text(page,encoding='utf-8');tmp.replace(path)
     p6c.ARCHIVE.mkdir(exist_ok=True);write_once(p6c.ARCHIVE/f'forecast_{target}.json',raw);write_once(p6c.ARCHIVE/'manifest.json',json_bytes(manifest))
     print('NBA PHASE 7A PASS: target',target,'| settled slates',len(results),'| graded player-games',sum(r['graded'] for r in results),'| ungraded dates',pending)
-    print('First saved snapshot per date; archive persists only when workflow commits history branch. No injury adjustments or verified live rosters.')
+    print('First saved snapshot per date; archive persists only when workflow commits history branch. Absences shown as context only. Rosters unverified.')
 
 
 def self_test():
