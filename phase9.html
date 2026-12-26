@@ -1,0 +1,44 @@
+<section id="lines" hidden>
+<style>
+#lines textarea{width:100%;background:var(--bg);color:var(--ink);font:inherit;border:1px solid var(--line);padding:10px;border-radius:8px}
+#lines .grid{grid-template-columns:repeat(auto-fit,minmax(136px,1fr))}
+#lines .panel{margin:4px 0}#lines .metric{color:var(--accent)}
+#lines td,#lines th{white-space:nowrap;padding:9px}
+#lines .filters{margin:8px 0}#lines .filters input{min-width:115px;width:130px}
+#lines .save{background:var(--accent);color:var(--bg);font-weight:700}
+#lines select{width:100%}#lines p{font-size:14px}#lines small{display:block}
+#receipt{color:var(--accent)}#lines .scroll{max-height:55vh}
+</style>
+<h2>High-confidence results</h2>
+<div class="grid" id="highstats"></div>
+<p id="evidence"></p>
+<p class="muted">The high group starts when the forecast is at least half the model’s typical 80% range radius away from the line. This measures disagreement with the line. Its win rate is still being tested.</p>
+<div class="panel">
+<h2>Record a points line</h2>
+<p id="lineDate"></p>
+<form id="lineForm">
+<select id="linePlayer" aria-label="Player for line" required></select>
+<div class="filters">
+<input id="sourceName" aria-label="Line source" maxlength="80" placeholder="Source" required>
+<input id="lineValue" aria-label="Points line" type="number" min="0.5" max="100" step="0.5" placeholder="Points line" required>
+<input id="overPrice" aria-label="Over price" placeholder="Over price">
+<input id="underPrice" aria-label="Under price" placeholder="Under price">
+<button class="save">Save pregame line</button></div>
+</form>
+<small>Enter both American prices or leave both blank. One entry per player per game, locked on save. Stored in this browser only. Clearing browser data removes the log.</small>
+<details><summary>Paste multiple lines</summary>
+<p>Use the source above. Paste one row per player with four tab-separated or comma-separated fields. Use the exact player name, points line, over price and under price. Omit both prices if unavailable. No header.</p>
+<textarea id="bulk" rows="4" aria-label="Pregame line rows"></textarea>
+<button id="batch">Save all rows</button></details>
+<p id="receipt" role="status"></p></div>
+<h2>Results by confidence</h2>
+<div class="scroll"><table><thead><tr><th>Group</th><th>W–L</th><th>Hit rate</th><th>Push</th><th>Pending</th><th>Excluded</th><th>Priced</th><th>Return</th></tr></thead><tbody id="buckets"></tbody></table></div>
+<details><summary>How to read the results</summary>
+<p>High starts at 0.50 of the radius, medium at 0.25 and low below 0.25. The radius comes from earlier absolute scoring errors for similar projections. Exact forecast ties have no side. Over and under are graded against each saved line using final points for players who played positive minutes. Pushes, missing players and DNPs stay out of the win rate. A missing result stays pending until its slate settles.</p>
+<p>The season comparison uses the same high-group lines and the season average to choose the side. A season forecast exactly on the line has no decision. Return uses one hypothetical unit per priced decision. The 95% Wilson interval assumes independent outcomes. Shared games and repeat players can make it too narrow. Manually selected lines can bias results. Log a consistent set before tipoff, including low-confidence cases.</p>
+<p>At −110, break-even is 52.38%. At −120 it is 54.55%. The 53% reference alone cannot establish profitability. This is a research log with device timestamps and no live price feed.</p>
+</details>
+<h2>Saved lines</h2>
+<div class="filters"><select id="logFilter" aria-label="Filter saved lines"><option>All</option><option>High</option><option>Medium</option><option>Low</option></select><button id="backup">Export JSON</button></div>
+<div class="scroll"><table><thead><tr><th>Player</th><th>Group</th><th>Model</th><th>Line</th><th>Side</th><th>Price</th><th>Final</th><th>Result</th><th>Source</th></tr></thead><tbody id="ledger"></tbody></table></div>
+</section>

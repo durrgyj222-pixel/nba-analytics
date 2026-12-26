@@ -144,7 +144,21 @@ def decorate(page,snap):
     for old,file in [(p6b.SECTION,'phase8_board.html'),(p6b.JS,'phase8_board.js')]:
         if page.count(old)!=1: raise ValueError('Forecast template changed')
         page=page.replace(old,Path(__file__).with_name(file).read_text(encoding='utf-8'),1)
-    return page.replace('Research dashboard / v0.3','Research dashboard / v0.4')
+    def asset(file): return Path(__file__).with_name(file).read_text(encoding='utf-8')
+    tab='<button data-tab="lines" aria-selected="false">Line study</button>'
+    page=page.replace('</nav>',tab+'</nav>',1).replace('<footer id="footer">',asset('phase9.html')+'<footer id="footer">',1)
+    scripts=asset('phase9_stats.js')+'\n'+asset('phase9_ui.js')
+    page=page.replace('</script></body></html>',scripts+'\n</script></body></html>',1)
+    return page.replace('Research dashboard / v0.3','Research dashboard / v0.5')
+
+
+def line_results(snap,result):
+    def key(r): return '/'.join(str(r[k]) for k in ('game_id','team_id','player_id'))
+    outcomes={key(r):None for r in snap['forecasts']}
+    for r in result['rows']:
+        if key(r) not in outcomes: raise ValueError('Unexpected graded player')
+        outcomes[key(r)]=r['actual_points']
+    return outcomes
 
 
 def main():
@@ -180,7 +194,7 @@ def main():
     for g in snap['games']:
         if any(current[g['game_id']][k]!=g[k] for k in ('home_id','away_id','tipoff_utc')): raise ValueError('Schedule changed')
     p6.pregame(list(current.values()),p6.now())
-    results=[];pending=[]
+    results=[];pending=[];line_scores={}
     for folder in sorted(root.iterdir()):
         if not folder.is_dir(): continue
         dt=date.fromisoformat(folder.name)
@@ -189,15 +203,18 @@ def main():
         if gp.exists():
             result=json.loads(gp.read_bytes())
             if result['target']!=str(dt) or result['forecast_sha256']!=mm['sha256'] or result['candidates']!=len(ss['forecasts']) or result['games']!=len(ss['games']): raise ValueError('Grade identity mismatch')
+            line_scores.update(line_results(ss,result))
             results.append(result);continue
         if dt>=today: pending.append(str(dt));continue
         try: result=grade_snapshot(ss)
         except Exception as exc:
             print('GRADE REVIEW:',dt,exc);pending.append(str(dt));continue
         result['forecast_sha256']=mm['sha256'];write_once(gp,json_bytes(result));results.append(result)
+        line_scores.update(line_results(ss,result))
         print('GRADED:',dt,result['graded'],'/',result['candidates'])
     p6.pregame(list(current.values()),p6.now())
     path=p4.SITE/'index.html'; data=p6b.read_dashboard(path)
+    data['line_scores']=line_scores
     page=p6b.render(data,snap,manifest['sha256']).replace('Research dashboard / v0.2 preview','Research dashboard / v0.3')
     page=decorate(render_history(page,results,pending),snap);tmp=path.with_suffix('.tmp');tmp.write_text(page,encoding='utf-8');tmp.replace(path)
     p6c.ARCHIVE.mkdir(exist_ok=True);write_once(p6c.ARCHIVE/f'forecast_{target}.json',raw);write_once(p6c.ARCHIVE/'manifest.json',json_bytes(manifest))

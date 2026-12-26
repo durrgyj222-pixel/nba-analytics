@@ -1,0 +1,35 @@
+"""Use a throwaway local page and browser profile. No test lines are published."""
+from pathlib import Path
+import subprocess,tempfile
+import nba_phase7a as app
+probe="""
+document.querySelector('[data-tab="lines"]').click();
+const pick=document.querySelector('#linePlayer option:not([disabled]):not([value=""])');
+if(!pick)throw Error('Missing pregame candidate');
+$('linePlayer').value=pick.value;
+$('lineValue').value='45.5';
+$('sourceName').value='UI test';
+$('overPrice').value='-110';
+$('underPrice').value='-110';
+$('lineForm').requestSubmit();
+if($('ledger').children.length!==1||!$('ledger').textContent.includes('Pending'))throw Error('Line missing');
+$('linePlayer').value=pick.value;
+$('lineValue').value='46.5';
+$('lineForm').requestSubmit();
+if($('ledger').children.length!==1||!$('receipt').textContent.includes('already'))throw Error('Duplicate accepted');
+d.line_scores[pick.value]=45;
+$('logFilter').dispatchEvent(new Event('change'));
+if(!$('ledger').textContent.match(/Win|Loss/))throw Error('Missing result');
+document.documentElement.dataset.lineStudy='passed';
+"""
+sample=dict(game_id='1',team_id='2',player_id='3')
+assert app.line_results({'forecasts':[sample]},dict(rows=[]))=={'1/2/3':None}
+assert app.line_results({'forecasts':[sample]},dict(rows=[dict(sample,actual_points=0)]))=={'1/2/3':0}
+with tempfile.TemporaryDirectory() as temp:
+    path=Path(temp)/'check.html'
+    page=Path('nba_site/index.html').read_text()
+    path.write_text(page.replace('</body>', '<script>'+probe+'</script></body>'))
+    dom=subprocess.check_output(['google-chrome','--headless','--disable-gpu','--disable-dev-shm-usage',
+        '--user-data-dir='+temp+'/profile','--dump-dom',path.as_uri()],timeout=60,text=True)
+    assert 'data-line-study="passed"' in dom
+    print('Verified line save, duplicate rejection and settlement')
