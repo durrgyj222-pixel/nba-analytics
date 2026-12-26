@@ -1,0 +1,230 @@
+"""Durable prospective scoring research archive. No odds or wagering features.
+Run after cloud refresh, in a checkout with a separate history branch checkout.
+The first saved snapshot for each date is reused. Grading is conditional on playing.
+"""
+import argparse
+import hashlib
+import html
+import json
+import os
+from datetime import date, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zoneinfo import ZoneInfo
+import nba_phase1 as p1
+import nba_phase2 as p2
+import nba_phase2_repair as repair
+import nba_phase3a as p3
+import nba_phase4a as p4
+import nba_phase6a as p6
+import nba_phase6b as p6b
+import nba_phase6c as p6c
+
+
+from nba_phase7b import enrich
+
+def capture(target):
+    p6.OUT.mkdir(parents=True,exist_ok=True); path=p6.OUT/f'forecast_{target}.json'
+    if path.exists(): raise ValueError('Snapshot already exists; keep original for honest tracking: '+str(path))
+    rows,hashes,unsettled,ng,end=p6.load_history(target)
+    schedule,skipped=p6.get_slate(target); games=[g for g,e in schedule.values()]
+    p6.pregame(games,p6.now())
+    injuries,istamp,note=p4.load_injuries()
+    preds=p6.make_rows(rows,games,target,injuries)
+    if not preds: raise ValueError('No eligible historical candidate players')
+    if set(r['game_id'] for r in preds)!=set(g['game_id'] for g in games): raise ValueError('At least one game has no historical candidates')
+    model=enrich(rows,games,target,preds,injuries)
+    stamp=p6.now(); p6.pregame(games,stamp)
+    if istamp and p6.utc(istamp)>stamp: raise ValueError('Future injury snapshot')
+    payload=dict(model=model,version='6a-v1',target=str(target),captured_utc=stamp.isoformat(),history_end=str(end),history_games=ng,unsettled_history=unsettled,input_hashes=hashes,injury_capture_utc=istamp,excluded_event_types=skipped,games=games,forecasts=preds)
+    # Exclusive create: never overwrite an existing p6.pregame record.
+    with path.open('x',encoding='utf-8') as f: json.dump(payload,f,ensure_ascii=False,indent=2,allow_nan=False)
+
+
+def digest(raw): return hashlib.sha256(raw).hexdigest()
+
+
+def write_once(path,raw):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    if path.exists():
+        if path.read_bytes()!=raw: raise ValueError('Archive collision: '+str(path))
+        return
+    with path.open('xb') as f: f.write(raw)
+
+
+def json_bytes(obj): return (json.dumps(obj,ensure_ascii=False,indent=2,allow_nan=False)+'\n').encode('utf-8')
+
+
+def store(root,raw,manifest):
+    target=date.fromisoformat(manifest['target'])
+    snap=p6b.validate_snapshot(json.loads(raw),target)
+    if digest(raw)!=manifest['sha256'] or snap['captured_utc']!=manifest['captured_utc']:
+        raise ValueError('Manifest does not match snapshot')
+    if target==p6c.SEED_DATE and digest(raw)!=p6c.SEED_HASH: raise ValueError('Original seed mismatch')
+    folder=root/str(target)
+    write_once(folder/'forecast.json',raw)
+    write_once(folder/'manifest.json',json_bytes(manifest))
+    return snap
+
+
+def load(folder):
+    raw=(folder/'forecast.json').read_bytes(); manifest=json.loads((folder/'manifest.json').read_bytes())
+    target=date.fromisoformat(folder.name)
+    snap=p6b.validate_snapshot(json.loads(raw),target)
+    if manifest['target']!=str(target) or manifest['sha256']!=digest(raw) or manifest['captured_utc']!=snap['captured_utc']:
+        raise ValueError('Stored archive integrity failure: '+str(folder))
+    if target==p6c.SEED_DATE and digest(raw)!=p6c.SEED_HASH: raise ValueError('Original seed mismatch')
+    return raw,snap,manifest
+
+
+def grade_snapshot(snap, fetch_slate=p6.get_slate, fetch_box=None):
+    target=date.fromisoformat(snap['target']); schedule,_=fetch_slate(target)
+    if fetch_box is None: fetch_box=lambda gid:p2.retry(lambda:p1.get('summary',event=gid))
+    actuals={}
+    for old in snap['games']:
+        gid=old['game_id']
+        if gid not in schedule: raise ValueError('Archived game missing: '+gid)
+        g,event=schedule[gid]
+        if any(g[k]!=old[k] for k in ('home_id','away_id','tipoff_utc')): raise ValueError('Changed game identity or tipoff: '+gid)
+        if not g['completed'] or g['state']!='post': raise ValueError('Not final: '+gid)
+        rows,_=repair.parse_repaired(fetch_box(gid),g); repair.check_totals(event,rows)
+        for r in rows:
+            key=gid,r['team_id'],r['player_id']
+            if key in actuals: raise ValueError('Duplicate box score identity')
+            actuals[key]=r
+    return make_grade(snap,actuals)
+
+
+def scores(rows):
+    metrics=p2.metrics(rows)
+    for key,label in [('projected_points','Published'),('ridge_points','Ridge'),('season_mean_prediction','Season on Phase 7 rows')]:
+        errors=[r[key]-r['actual_points'] for r in rows if r.get('projected_points') is not None and r.get(key) is not None]
+        if errors:
+            n=len(errors)
+            metrics.append(dict(model=label,n=n,mae=sum(map(abs,errors))/n,rmse=(sum(e*e for e in errors)/n)**.5))
+    return metrics
+
+
+def make_grade(snap,actuals):
+    from collections import Counter
+    counts=Counter(); matched=[]
+    for r in snap['forecasts']:
+        key=r['game_id'],r['team_id'],r['player_id']; a=actuals.get(key)
+        status=p3.status(a)
+        counts[status]+=1
+        if status=='played': matched.append(dict(r,actual_points=float(a['pts'])))
+    return dict(target=snap['target'],graded_utc=p6.now().isoformat(),games=len(snap['games']),candidates=len(snap['forecasts']),graded=len(matched),participation_counts=dict(counts),metrics=scores(matched),rows=matched)
+
+
+def render_history(page,results,pending):
+    def esc(s): return html.escape(str(s))
+    matched=[r for result in results for r in result['rows']]
+    labels=dict(zip(p6.MODELS,('Season average','Recent average','Minutes × rate')))
+    def table(metrics):
+        if not metrics: return '<p class="muted">No graded player-games yet.</p>'
+        return '<div class="panel scroll"><table><thead><tr><th>Method</th><th>MAE</th><th>RMSE</th><th>N</th></tr></thead><tbody>'+''.join('<tr>'+''.join('<td>'+esc(v)+'</td>' for v in (labels.get(m['model'],m['model']),f"{m['mae']:.4f}",f"{m['rmse']:.4f}",m['n']))+'</tr>' for m in metrics)+'</tbody></table></div>'
+    block='<div class="panel"><h2>Forward accuracy — archived forecasts</h2><p class="muted">'+esc(len(results))+' settled slates · '+esc(len(matched))+' graded player-games · '+esc(len(pending))+' ungraded archived slates</p><p>Conditional on playing positive minutes. Missing or DNP records are not zero points. Original forecast files are preserved; box scores may later be revised.</p>'+table(scores(matched))
+    for result in sorted(results,key=lambda r:r['target'],reverse=True):
+        block+='<details><summary>'+esc(result['target'])+' · '+esc(result['graded'])+'/'+esc(result['candidates'])+' graded</summary>'+table(result['metrics'])+'</details>'
+    if pending: block+='<p class="muted">Ungraded: '+esc(', '.join(sorted(pending)))+'</p>'
+    block+='</div>'
+    marker='<section id="accuracy" hidden>'
+    if page.count(marker)!=1: raise ValueError('Accuracy section missing')
+    return page.replace(marker,marker+block,1)
+
+
+def decorate(page,snap):
+    if 'model' not in snap: return page
+    m=snap['model']
+    name='Ridge regression' if m['use_model'] else 'Season average'
+    info='<div class="panel"><b>Points forecast · '+name+'</b><p>Scoring estimates assume the player plays. Reported absences are context only. Missing minutes sum recent averages of teammates listed out or suspended. Rest is based on completed games in the snapshot.</p>'
+    if 'mae' in m:
+        info+=f"<p>Validation · {m['start']} to {m['end']} · {m['n']} player-games · Mean absolute error in points</p>"
+        info+=' · '.join(f'{k} {v:.3f}' for k,v in m['mae'].items())
+    else: info+=html.escape(m['reason'])
+    info+='<p>Ridge must beat each baseline by over 0.02 points on the last 14 eligible dates. Forward accuracy is tracked separately.</p></div>'
+    edits=[
+        ('Archived scoring forecasts</h2>','Daily scoring forecasts</h2>'+info),
+        ('a.team.localeCompare(b.team)||a.player.localeCompare(b.player)','Number(a.unavailable)-Number(b.unavailable)||b.projected_points-a.projected_points'),
+        ("el('summary',r.player+' · '+r.team)","el('summary',r.player+' · '+r.team+' · '+(r.unavailable?'Reported out':r.projected_points.toFixed(1)+' pts')+(r.reported_status==='NO_MATCHING_REPORT'||r.unavailable?'':' · '+r.reported_status))"),
+        ("const stats=el('div',undefined,'statrow');for(const [k,v] of [['Season baseline'", """add(box,el('p',r.projected_minutes.toFixed(1)+' projected min · '+r.rest_days+(r.rest_days===5?'+':'')+' rest days · '+r.missing_minutes+' missing teammate min · '+r.opponent_allowed+' adjusted opponent points allowed per 48'));const stats=el('div',undefined,'statrow');for(const [k,v] of [['Season baseline'"""),
+        ('</script></body></html>',"""document.querySelector('button[data-tab="forecasts"]').click();</script></body></html>""")]
+    for old,new in edits:
+        if page.count(old)!=1: raise ValueError('Template mismatch: '+old)
+        page=page.replace(old,new)
+    return page
+
+
+def main():
+    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--self-test',action='store_true');ap.add_argument('--history',type=Path);ap.add_argument('--date',type=date.fromisoformat);a=ap.parse_args()
+    if a.self_test: self_test();return
+    if a.history is None: ap.error('--history required')
+    root=a.history;root.mkdir(parents=True,exist_ok=True)
+    today=datetime.now(ZoneInfo('America/New_York')).date()
+    # Always import original seed, including if the first history run is on a later day.
+    seed=p6c.ROOT/f'forecast_{p6c.SEED_DATE}.json'
+    if not (root/str(p6c.SEED_DATE)).exists():
+        raw,snap,sha=p6c.checked_seed(seed,p6c.SEED_DATE)
+        store(root,raw,dict(target=str(p6c.SEED_DATE),sha256=sha,captured_utc=snap['captured_utc'],origin='original local capture (timestamp not independently attested)'))
+    target=p6c.select_target(today,a.date,p6c.eligible)
+    folder=root/str(target)
+    if folder.exists():
+        raw,snap,manifest=load(folder)
+        print('Reusing first archived snapshot:',target,manifest['sha256'])
+    else:
+        capture(target)
+        raw=(p6.OUT/f'forecast_{target}.json').read_bytes();snap=p6b.validate_snapshot(json.loads(raw),target)
+        manifest=dict(target=str(target),sha256=digest(raw),captured_utc=snap['captured_utc'],origin='cloud capture',run_id=os.getenv('GITHUB_RUN_ID'),run_attempt=os.getenv('GITHUB_RUN_ATTEMPT'),source_commit=os.getenv('GITHUB_SHA'))
+        store(root,raw,manifest)
+    # Verify target slate remains unchanged and pregame before display.
+    schedule,_=p6.get_slate(target);current={gid:g for gid,(g,e) in schedule.items()}
+    if set(current)!=set(g['game_id'] for g in snap['games']): raise ValueError('Slate changed')
+    for g in snap['games']:
+        if any(current[g['game_id']][k]!=g[k] for k in ('home_id','away_id','tipoff_utc')): raise ValueError('Schedule changed')
+    p6.pregame(list(current.values()),p6.now())
+    results=[];pending=[]
+    for folder in sorted(root.iterdir()):
+        if not folder.is_dir(): continue
+        dt=date.fromisoformat(folder.name);raw2,ss,mm=load(folder);gp=folder/'grade.json'
+        if gp.exists():
+            result=json.loads(gp.read_bytes())
+            if result['target']!=str(dt) or result['forecast_sha256']!=mm['sha256'] or result['candidates']!=len(ss['forecasts']) or result['games']!=len(ss['games']): raise ValueError('Grade identity mismatch')
+            results.append(result);continue
+        if dt>=today: pending.append(str(dt));continue
+        try: result=grade_snapshot(ss)
+        except Exception as exc:
+            print('GRADE REVIEW:',dt,exc);pending.append(str(dt));continue
+        result['forecast_sha256']=mm['sha256'];write_once(gp,json_bytes(result));results.append(result)
+        print('GRADED:',dt,result['graded'],'/',result['candidates'])
+    p6.pregame(list(current.values()),p6.now())
+    path=p4.SITE/'index.html'; data=p6b.read_dashboard(path)
+    page=p6b.render(data,snap,manifest['sha256']).replace('Research dashboard / v0.2 preview','Research dashboard / v0.3')
+    page=decorate(render_history(page,results,pending),snap);tmp=path.with_suffix('.tmp');tmp.write_text(page,encoding='utf-8');tmp.replace(path)
+    p6c.ARCHIVE.mkdir(exist_ok=True);write_once(p6c.ARCHIVE/f'forecast_{target}.json',raw);write_once(p6c.ARCHIVE/'manifest.json',json_bytes(manifest))
+    print('NBA PHASE 7A PASS: target',target,'| settled slates',len(results),'| graded player-games',sum(r['graded'] for r in results),'| ungraded dates',pending)
+    print('First saved snapshot per date; archive persists only when workflow commits history branch. No injury adjustments or verified live rosters.')
+
+
+def self_test():
+    p6c.self_test()
+    target=date(2020,12,12);g=dict(game_id='g',tipoff_utc='2020-12-12T22:00:00Z',home_id='1',away_id='2',home_team='A',away_team='B',state='pre',completed=False)
+    r=dict(game_id='g',game_date=str(target),tipoff_utc=g['tipoff_utc'],player_id='p',player='Fictional',team_id='1',team='A',history_games=5,last_played='2020-12-10',recent_minutes=25,reported_status='NO_MATCHING_REPORT',**{k:12.5 for k in p6.MODELS})
+    snap=dict(version='6a-v1',target=str(target),captured_utc='2020-12-11T07:00:00Z',history_end='2020-12-10',injury_capture_utc=None,games=[g],forecasts=[r])
+    raw=json_bytes(snap);m=dict(target=str(target),captured_utc=snap['captured_utc'],sha256=digest(raw))
+    with TemporaryDirectory() as td:
+        root=Path(td);store(root,raw,m);store(root,raw,m);assert load(root/str(target))[0]==raw
+        try:write_once(root/str(target)/'forecast.json',b'changed')
+        except ValueError:pass
+        else:raise AssertionError('Archive overwrite accepted')
+    result=make_grade(snap,{('g','1','p'):dict(did_not_play=0,minutes=20,pts=15)})
+    assert result['graded']==1 and result['metrics'][0]['mae']==2.5
+    assert make_grade(snap,{})['graded']==0
+    assert make_grade(snap,{('g','1','p'):dict(did_not_play=1,minutes='',pts='')})['graded']==0
+    def not_final(t):return {'g':(g,{})},{}
+    try:grade_snapshot(snap,not_final,lambda gid:None)
+    except ValueError:pass
+    else:raise AssertionError('Unsettled game accepted')
+    page=render_history(p6b.render({},snap,digest(raw)),[result],['2020-12-13']);assert 'Forward accuracy' in page and '2.5000' in page
+    print('PHASE 7A SELF-TEST PASS: immutable archive, hash verification, missing/DNP separation, nonfinal rejection, forward accuracy display.')
+
+if __name__=='__main__':main()

@@ -1,5 +1,7 @@
 name: NBA daily analytics
 on:
+  push:
+    branches: [phase7-validation]
   workflow_dispatch:
     inputs:
       publish:
@@ -19,12 +21,19 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       TZ: America/New_York
     steps:
       - uses: actions/checkout@v4
+      - name: Check out permanent forecast archive
+        uses: actions/checkout@v4
+        with:
+          ref: forecast-history
+          path: nba_history_store
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -37,27 +46,45 @@ jobs:
             nba_data/phase2/repair
           key: nba-2026-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: nba-2026-v1-
+      - run: python -m pip install 'numpy==2.2.6'
       - name: Offline tests
         run: python nba_cloud_refresh.py --self-test
       - name: Refresh and validate analytics
         run: python nba_cloud_refresh.py
       - name: Forecast integration tests
-        run: python nba_phase6c.py --self-test
+        run: |
+          python nba_phase7a.py --self-test
+          python test_phase7.py
+          python -c "import nba_phase6c as c; c.checked_seed(c.ROOT / 'forecast_2026-12-12.json', c.SEED_DATE)"
       - name: Build forecast tab
         env:
           FORECAST_DATE: ${{ inputs.forecast_date }}
         run: |
           if [ -n "$FORECAST_DATE" ]; then
-            python nba_phase6c.py --date "$FORECAST_DATE"
+            python nba_phase7a.py --history nba_history_store/history --date "$FORECAST_DATE"
           else
-            python nba_phase6c.py
+            python nba_phase7a.py --history nba_history_store/history
           fi
       - name: Archive research snapshot
         uses: actions/upload-artifact@v4
         with:
           name: nba-forecast-${{ github.run_id }}-${{ github.run_attempt }}
-          path: nba_run_archive/
+          path: |
+            nba_run_archive/
+            nba_site/index.html
           if-no-files-found: error
+      - name: Save durable research history
+        if: github.event_name == 'schedule' || inputs.publish == true
+        run: |
+          git -C nba_history_store config user.name "github-actions[bot]"
+          git -C nba_history_store config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C nba_history_store add -- history/
+          if git -C nba_history_store diff --cached --quiet; then
+            echo "No new history to save"
+          else
+            git -C nba_history_store commit -m "Archive NBA forecast and settled results (run $GITHUB_RUN_ID)"
+            git -C nba_history_store push origin HEAD:forecast-history
+          fi
       - name: Upload website
         if: github.event_name == 'schedule' || inputs.publish == true
         uses: actions/upload-pages-artifact@v3
