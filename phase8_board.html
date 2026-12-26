@@ -1,0 +1,38 @@
+<section id="forecasts" hidden>
+<style>
+main{max-width:1040px}#forecasts{font-variant-numeric:tabular-nums}
+#forecasts .topline{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+#forecasts h2{font-size:24px;margin:0;letter-spacing:-.6px}
+#board{table-layout:fixed}#board th{background:#192437;position:sticky;top:0;z-index:1}
+#board th button,#board td button{background:transparent;border:0;padding:10px 0;text-align:inherit;width:100%;font-weight:650}
+#board th,#board td{padding:2px 10px;text-align:right;font-size:14px}
+#board :is(th,td):first-child{text-align:left;width:29%}
+#board th:nth-child(2){width:14%}#board th:last-child{width:17%}
+#board .num{font-weight:750;font-size:17px;color:var(--accent)}
+#board small{display:block;text-align:left;font-weight:400}
+#board tr:hover,#board .open{background:#1b2c42}
+#board .more td{background:#172133;padding:14px;width:auto;text-align:left}
+#board .more p{margin:4px 0}#board .status{color:#f3c786}
+#board th[aria-sort=descending] button:after{content:' ↓';color:var(--accent)}
+#board th[aria-sort=ascending] button:after{content:' ↑';color:var(--accent)}
+#forecasts .filters{margin:14px 0 6px}#forecasts .meta{font-size:13px;color:var(--muted)}
+#forecasts .tablewrap{max-height:70vh;overflow:auto;border:1px solid var(--line);border-radius:13px}
+#forecasts .digest{overflow-wrap:anywhere;font-size:11px;color:var(--muted)}
+@media(max-width:690px){main{padding:16px 10px}nav button{font-size:13px;padding:8px}
+#board td,#board th{font-size:13px;padding:2px 4px}#board :is(td,th):first-child{width:40%}
+#board th:nth-child(2){width:17%}#board :is(td,th):nth-child(n+5){display:none}
+#board .num{font-size:15px}#forecasts .filters>*{min-width:0;flex:1;width:45%;font-size:14px}#forecasts #fsearch{flex-basis:100%;font-size:16px}
+#board td button{overflow-wrap:anywhere}#board td small{font-size:11px}}
+</style>
+<div class="topline"><h2>Daily scoring forecasts</h2><strong class="tag" id="boardday"></strong></div>
+<p id="capture" class="meta"></p>
+<div class="filters">
+<input type="search" id="fsearch" aria-label="Search forecasts" placeholder="Search player or team">
+<select id="fgame" aria-label="Filter matchup"><option value="">All games</option></select>
+<select id="availability" aria-label="Filter availability"><option value="all">All players</option><option value="in">Hide reported outs</option><option value="flag">Injury report</option><option value="scenario">Teammate scenarios</option></select>
+</div>
+<div class="topline meta"><p id="fcount" aria-live="polite"></p><span>Select a player for details</span></div>
+<div class="tablewrap"><table id="board" aria-label="Player scoring projections"><thead><tr id="cols"></tr></thead><tbody id="boardrows"></tbody></table><p id="empty" hidden>No players match these filters.</p></div>
+<p class="meta" id="rangeinfo"></p>
+<details><summary>How the forecasts are tested</summary><div id="report"></div><p class="digest" id="digest"></p></details>
+</section>

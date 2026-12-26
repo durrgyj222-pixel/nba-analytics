@@ -34,7 +34,7 @@ def capture(target):
     if not preds: raise ValueError('No eligible historical candidate players')
     if set(r['game_id'] for r in preds)!=set(g['game_id'] for g in games): raise ValueError('At least one game has no historical candidates')
     model=enrich(rows,games,target,preds,injuries)
-    print("PHASE 7 VALIDATION",json.dumps(model,ensure_ascii=True))
+    print("PHASE 8 VALIDATION",json.dumps(model,ensure_ascii=True))
     stamp=p6.now(); p6.pregame(games,stamp)
     if istamp and p6.utc(istamp)>stamp: raise ValueError('Future injury snapshot')
     payload=dict(model=model,version='6a-v1',target=str(target),captured_utc=stamp.isoformat(),history_end=str(end),history_games=ng,unsettled_history=unsettled,input_hashes=hashes,injury_capture_utc=istamp,excluded_event_types=skipped,games=games,forecasts=preds)
@@ -98,7 +98,7 @@ def grade_snapshot(snap, fetch_slate=p6.get_slate, fetch_box=None):
 
 def scores(rows):
     metrics=p2.metrics(rows)
-    for key,label in [('projected_points','Published'),('ridge_points','Ridge'),('season_mean_prediction','Season on Phase 7 rows')]:
+    for key,label in [('projected_points','Published'),('ridge_points','Ridge'),('rotation_points','Rotation'),('season_mean_prediction','Season on published rows')]:
         errors=[r[key]-r['actual_points'] for r in rows if r.get('projected_points') is not None and r.get(key) is not None]
         if errors:
             n=len(errors)
@@ -125,6 +125,11 @@ def render_history(page,results,pending):
         if not metrics: return '<p class="muted">No graded player-games yet.</p>'
         return '<div class="panel scroll"><table><thead><tr><th>Method</th><th>MAE</th><th>RMSE</th><th>N</th></tr></thead><tbody>'+''.join('<tr>'+''.join('<td>'+esc(v)+'</td>' for v in (labels.get(m['model'],m['model']),f"{m['mae']:.4f}",f"{m['rmse']:.4f}",m['n']))+'</tr>' for m in metrics)+'</tbody></table></div>'
     block='<div class="panel"><h2>Forward accuracy — archived forecasts</h2><p class="muted">'+esc(len(results))+' settled slates · '+esc(len(matched))+' graded player-games · '+esc(len(pending))+' ungraded archived slates</p><p>Conditional on playing positive minutes. Missing or DNP records are not zero points. Original forecast files are preserved; box scores may later be revised.</p>'+table(scores(matched))
+    ranged=[r for r in matched if r.get('point_range')]
+    if ranged:
+        hits=sum(r['point_range'][0]<=r['actual_points']<=r['point_range'][1] for r in ranged)
+        block+=f'<p>80% range coverage · {hits}/{len(ranged)} scores inside the range ({100*hits/len(ranged):.1f}%)</p>'
+    else: block+='<p>Forward range coverage will appear after the first Phase 8 slate settles.</p>'
     for result in sorted(results,key=lambda r:r['target'],reverse=True):
         block+='<details><summary>'+esc(result['target'])+' · '+esc(result['graded'])+'/'+esc(result['candidates'])+' graded</summary>'+table(result['metrics'])+'</details>'
     if pending: block+='<p class="muted">Ungraded: '+esc(', '.join(sorted(pending)))+'</p>'
@@ -135,26 +140,11 @@ def render_history(page,results,pending):
 
 
 def decorate(page,snap):
-    if 'model' not in snap: return page
-    m=snap['model']
-    name='Ridge regression' if m['use_model'] else 'Season average'
-    info='<div class="panel"><b>Points forecast · '+name+'</b><p>Scoring estimates assume the player plays. Reported absences are context only. Missing minutes sum recent averages of teammates listed out or suspended. Rest is based on completed games in the snapshot.</p>'
-    if 'mae' in m:
-        info+=f"<p>Validation · {m['start']} to {m['end']} · {m['n']} player-games · Mean absolute error in points</p>"
-        info+=' · '.join(f'{k} {v:.3f}' for k,v in m['mae'].items())
-    else: info+=html.escape(m['reason'])
-    info+='<p>Ridge must beat each baseline by over 0.02 points on the last 14 eligible dates. Forward accuracy is tracked separately.</p></div>'
-    edits=[
-        ('No injury adjustments.', 'Headline estimate excludes injury adjustments.'),
-        ('Archived scoring forecasts</h2>','Daily scoring forecasts</h2>'+info),
-        ('a.team.localeCompare(b.team)||a.player.localeCompare(b.player)','Number(a.unavailable)-Number(b.unavailable)||b.projected_points-a.projected_points'),
-        ("el('summary',r.player+' · '+r.team)","el('summary',r.player+' · '+r.team+' · '+(r.unavailable?'Reported out':r.projected_points.toFixed(1)+' pts')+(r.reported_status==='NO_MATCHING_REPORT'||r.unavailable?'':' · '+r.reported_status))"),
-        ("const stats=el('div',undefined,'statrow');for(const [k,v] of [['Season baseline'", """if(r.ridge_points!=null)add(box,el('p','Ridge estimate · '+r.ridge_points.toFixed(1)+' pts'));if(r.absence_scenario&&!r.unavailable){const z=r.absence_scenario;add(box,el('p','Exploratory estimate if '+z.teammate+' sits · '+Math.max(0,r.projected_points+z.shift).toFixed(1)+' pts. Based on '+z.off+' DNPs and '+z.on+' games played together, shrunk toward zero. Excluded from headline estimate.'))}add(box,el('p',r.projected_minutes.toFixed(1)+' projected min · '+r.rest_days+(r.rest_days===5?'+':'')+' rest days · '+r.missing_minutes+' missing teammate min · '+r.opponent_allowed+' adjusted opponent points allowed per 48'));const stats=el('div',undefined,'statrow');for(const [k,v] of [['Season baseline'"""),
-        ('</script></body></html>',"""document.querySelector('button[data-tab="forecasts"]').click();</script></body></html>""")]
-    for old,new in edits:
-        if page.count(old)!=1: raise ValueError('Template mismatch: '+old)
-        page=page.replace(old,new)
-    return page
+    if 'method' not in snap.get('model',{}): return page
+    for old,file in [(p6b.SECTION,'phase8_board.html'),(p6b.JS,'phase8_board.js')]:
+        if page.count(old)!=1: raise ValueError('Forecast template changed')
+        page=page.replace(old,Path(__file__).with_name(file).read_text(encoding='utf-8'),1)
+    return page.replace('Research dashboard / v0.3','Research dashboard / v0.4')
 
 
 def main():
@@ -211,7 +201,7 @@ def main():
     page=p6b.render(data,snap,manifest['sha256']).replace('Research dashboard / v0.2 preview','Research dashboard / v0.3')
     page=decorate(render_history(page,results,pending),snap);tmp=path.with_suffix('.tmp');tmp.write_text(page,encoding='utf-8');tmp.replace(path)
     p6c.ARCHIVE.mkdir(exist_ok=True);write_once(p6c.ARCHIVE/f'forecast_{target}.json',raw);write_once(p6c.ARCHIVE/'manifest.json',json_bytes(manifest))
-    print('NBA PHASE 7A PASS: target',target,'| settled slates',len(results),'| graded player-games',sum(r['graded'] for r in results),'| ungraded dates',pending)
+    print('NBA PHASE 8 PASS: target',target,'| settled slates',len(results),'| graded player-games',sum(r['graded'] for r in results),'| ungraded dates',pending)
     print('First saved snapshot per date; archive persists only when workflow commits history branch. Absences shown as context only. Rosters unverified.')
 
 

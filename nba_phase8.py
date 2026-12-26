@@ -61,8 +61,8 @@ def validate(samples,report,old_fit):
     if len(dates)<33: return
     train=[s for s in samples if s[0]<report['start']]
     test=[s for s in samples if s[0]>=report['start']]
-    cal=train[-len([s for s in train if s[0]>=dates[-24]]):]
-    early=train[:-len(cal)]
+    cal=[s for s in train if s[0]>=dates[-24]]
+    early=[s for s in train if s[0]<dates[-24]]
     if min(len(early),len(cal))<300:return
     def estimates(train,test):
         xs=[s[1] for s in test]

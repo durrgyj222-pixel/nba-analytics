@@ -22,6 +22,12 @@ def fixture():
     preds=base.make_rows(rows,[g],target,injuries)
     report=model.enrich(rows,[g],target,preds,injuries)
     assert report['use_model'] and report['n']==336 and report['train']==624
+    assert not report['widths']
+    expanded=model.training(rows,target)[0]*2
+    tested=model.evaluate(expanded)
+    import nba_phase8 as v8
+    v8.validate(expanded,tested,model.fit)
+    assert tested['calibration_n']==480 and 0<=tested['coverage']<=1
     assert preds[0]['unavailable'] and preds[1]['missing_minutes']==20
     assert preds[-1]['missing_minutes']==0
     conditional=[dict(r,did_not_play=1,pts='',minutes='') if r['player_id']=='10' and int(r['game_id'])<4 else r for r in rows]
@@ -41,10 +47,15 @@ def fixture():
               history_end=str(target-timedelta(days=1)),injury_capture_utc=None,games=[g],forecasts=preds)
     view.validate_snapshot(snap,target)
     result=app.make_grade(snap,{('G','1','11'):dict(did_not_play=0,minutes=24,pts=9)})
-    assert result['graded']==1 and len(result['metrics'])==6
+    assert result['graded']==1 and len(result['metrics'])==7
     data=dict(injuries=injuries,metrics=[],profiles=[],built=snap['captured_utc'])
     return app.decorate(app.render_history(view.render(data,snap,'test'),[result],[]),snap)
 
 if __name__=='__main__':
+    import nba_phase8 as v8
+    import numpy as np
+    y=np.arange(400)%30
+    widths=v8.bands(y,y+3)
+    assert v8.interval(2,widths)==[0,5] and v8.interval(20,widths)==[17,23]
     assert 'Daily scoring forecasts' in fixture()
     print('Phase 7 model, validation, grading and dashboard tests passed')

@@ -75,7 +75,12 @@ jobs:
           snap=read_dashboard(Path('nba_site/index.html'))['forecast_snapshot']
           dom=(Path(os.environ['RUNNER_TEMP'])/'dashboard.html').read_text()
           assert '<section id="forecasts">' in dom
-          assert len(re.findall(r'<summary>[^<]*(?: pts|Reported out)[^<]*</summary>',dom))==len(snap['forecasts'])
+          rows=dom.split('<tbody id="boardrows">')[1].split('</tbody>')[0]
+          assert rows.count('<tr>')==len(snap['forecasts'])
+          assert snap['model']['method'] in dom and 'Assumes the player plays.' in dom
+          assert all(0<=r['projected_minutes']<=48 and r['projected_points']>=0 for r in snap['forecasts'])
+          if snap['model']['widths']:
+              assert all(0<=r['point_range'][0]<=r['point_range'][1] for r in snap['forecasts'])
           print('Rendered forecast count:',len(snap['forecasts']))
           PYTHON
       - name: Archive research snapshot
@@ -87,7 +92,7 @@ jobs:
             nba_site/index.html
           if-no-files-found: error
       - name: Save durable research history
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == 'd0ad99288b21cc9df71dc485d4896bc36d69e8dc'))
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '385f491267690e0b0ff7bd122fd159ed74b4400a'))
         run: |
           git -C nba_history_store config user.name "github-actions[bot]"
           git -C nba_history_store config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -99,12 +104,12 @@ jobs:
             git -C nba_history_store push origin HEAD:forecast-history
           fi
       - name: Upload website
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == 'd0ad99288b21cc9df71dc485d4896bc36d69e8dc'))
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '385f491267690e0b0ff7bd122fd159ed74b4400a'))
         uses: actions/upload-pages-artifact@v3
         with:
           path: nba_site
   deploy:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == 'd0ad99288b21cc9df71dc485d4896bc36d69e8dc'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '385f491267690e0b0ff7bd122fd159ed74b4400a'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
