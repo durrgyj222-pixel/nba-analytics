@@ -14,6 +14,7 @@ on:
         required: false
   schedule:
     - cron: '17 13 * * *'
+    - cron: '37 19 * * *'  # Afternoon backup, 2:37 PM EST / 3:37 PM EDT
 permissions:
   contents: read
 concurrency:
@@ -69,8 +70,8 @@ jobs:
           fi
       - name: Collect eligible pregame lines
         env:
-          REFRESH_OPEN: ${{ github.event_name == 'push' && github.event.before == '21817f51f0eb64c976571a50cc34ab00c67df2df' && 'yes' || 'no' }}
-          ODDS_API_KEY: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '21817f51f0eb64c976571a50cc34ab00c67df2df')) && secrets.ODDS_API_KEY || '' }}
+          REFRESH_OPEN: ${{ (github.event.schedule == '37 19 * * *' || inputs.publish == true || (github.event_name == 'push' && github.event.before == 'f0649687b3c977753ab0b7f9e0121104e7e813e1')) && 'yes' || 'no' }}
+          ODDS_API_KEY: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == 'f0649687b3c977753ab0b7f9e0121104e7e813e1')) && secrets.ODDS_API_KEY || '' }}
         run: python nba_phase10.py
       - name: Verify rendered predictions in Chrome
         run: |
@@ -104,7 +105,7 @@ jobs:
             nba_site/index.html
           if-no-files-found: error
       - name: Save durable research history
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '21817f51f0eb64c976571a50cc34ab00c67df2df'))
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == 'f0649687b3c977753ab0b7f9e0121104e7e813e1'))
         run: |
           git -C nba_history_store config user.name "github-actions[bot]"
           git -C nba_history_store config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -117,13 +118,13 @@ jobs:
             git -C nba_history_store push origin HEAD:forecast-history
           fi
       - name: Upload website
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '21817f51f0eb64c976571a50cc34ab00c67df2df'))
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == 'f0649687b3c977753ab0b7f9e0121104e7e813e1'))
         uses: actions/upload-pages-artifact@v3
         with:
           name: github-pages-${{ github.run_attempt }}
           path: nba_site
   deploy:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == '21817f51f0eb64c976571a50cc34ab00c67df2df'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true || (github.event_name == 'push' && github.event.before == 'f0649687b3c977753ab0b7f9e0121104e7e813e1'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
