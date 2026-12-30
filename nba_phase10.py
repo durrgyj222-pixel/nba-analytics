@@ -50,6 +50,31 @@ def matches(event,game):
             TEAMS.get(event.get('away_team'))==game['away_team'] and
             abs(utc(event['commence_time'])-utc(game['tipoff_utc']))<=timedelta(minutes=15))
 
+def classify_points(p, line, widths):
+    width = widths[sum(p >= k for k in (8, 15, 22))]
+    if width <= 0:
+        return None
+    gap = p - line
+    ratio = abs(gap) / width
+    tier = 'Tie' if not gap else 'High' if ratio >= .5 else 'Medium' if ratio >= .25 else 'Low'
+    return (gap > 0) - (gap < 0), tier
+
+
+def minutes_blend(row, line, widths, prices):
+    # Prospective paper comparison only. Never overwrite the locked primary pick.
+    rate = row.get('minutes_rate_prediction')
+    if type(rate) not in (int, float) or not 0 <= rate <= 100:
+        return None
+    projection = round((row['projected_points'] + rate) / 2, 3)
+    result = classify_points(projection, line, widths)
+    if result is None:
+        return None
+    side, tier = result
+    return dict(method='minutes_blend_v1', projection=projection, side=side, tier=tier,
+                over=prices['Over'] if side > 0 else None,
+                under=prices['Under'] if side < 0 else None)
+
+
 def extract(event,game,snap,now):
     if not matches(event,game) or not utc(snap['captured_utc'])<=now<min(utc(game['tipoff_utc']),utc(event['commence_time'])):
         return []
@@ -72,16 +97,19 @@ def extract(event,game,snap,now):
         if type(line) not in (int,float) or not 0<line<=100 or line*2%1 or line!=pair[1]['point']:continue
         prices={o['name']:o['price'] for o in pair}
         if not all(type(v) in (int,float) and 100<=abs(v)<=10000 for v in prices.values()):continue
-        p=r['projected_points'];width=snap['model']['widths'][sum(p>=k for k in (8,15,22))]
-        if width<=0:continue
-        gap=p-line;ratio=abs(gap)/width
-        tier='Tie' if not gap else 'High' if ratio>=.5 else 'Medium' if ratio>=.25 else 'Low'
-        side=(gap>0)-(gap<0)
+        p=r['projected_points']
+        widths=snap['model']['widths']
+        primary=classify_points(p,line,widths)
+        if primary is None:continue
+        side,tier=primary
         price=prices['Over' if side>0 else 'Under'] if side else None
         result.append(dict(id='/'.join([r['game_id'],r['team_id'],r['player_id']]),game=r['game_id'],
             player=r['player'],date=snap['target'],projection=p,season=r['season_ppg'],line=line,side=side,
             over=price if side>0 else None,under=price if side<0 else None,tier=tier,
             saved=now.isoformat(),updated=updated.isoformat(),method=snap['model']['method']))
+        shadow=minutes_blend(r,line,widths,prices)
+        if shadow is not None:
+            result[-1]['shadow']=shadow
     return result
 
 class NoRedirect(HTTPRedirectHandler):
