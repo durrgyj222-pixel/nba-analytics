@@ -21,3 +21,15 @@ const stats=s.summary([result(24,10),result(24,35),result(24,24),result(16,null)
 assert.equal(stats.n,2);assert.equal(stats.rate,.5);assert.ok(Math.abs(stats.roi-.1)<1e-9);
 assert.ok(stats.lo<.53&&stats.hi>.53);assert.equal(s.summary([]).rate,null);
 console.log('Line grading, pregame window, price, confidence and return tests passed');
+
+// Run the comparison renderer with one legacy record and one matched triple.
+const table={};
+const triple={...rec(18),shadow:{projection:16,side:-1,under:-110},market:{projection:18.3,side:1,over:-110}};
+const data={forecast_snapshot:fs,automatic:{records:[triple,{...rec(19),id:'legacy'}]},line_scores:{[triple.id]:21}};
+require('node:vm').runInNewContext(require('node:fs').readFileSync(__dirname+'/phase10_ui.js','utf8'),{
+ d:data,lineStudy:s,metric:()=>{},$:id=>table[id]??={rows:[],replaceChildren(){}},row:(t,v)=>t.rows.push(v)
+});
+assert.deepEqual(table.modelResults.rows.map(x=>x[1]),['1–0','0–1','1–0']);
+assert.equal(table.modelPicks.rows.length,1);
+assert.equal(table.modelResults.rows[2][3],'2.70');
+console.log('Matched comparison and legacy isolation passed');

@@ -49,3 +49,37 @@ assert clean_key('apiKey=testtoken')=='testtoken'
 for code,expected in [('INVALID_KEY','INVALID_KEY'),('DEACTIVATED_KEY','DEACTIVATED_KEY'),('secret','UNKNOWN')]:
     body=json.dumps(dict(error_code=code,message='private')).encode()
     assert provider_category(HTTPError('url',401,'error',{},BytesIO(body)))==expected
+
+# A delayed first capture or an in-progress game must not discard later games.
+from nba_phase7a import open_games,check_schedule
+import nba_market
+late=dict(g,home_id='7',away_id='8',state='pre',completed=False)
+early=dict(late,game_id='2',tipoff_utc=now.isoformat())
+schedule={'1':(late,None),'2':(early,None)}
+assert open_games(schedule,now)==[late]
+assert open_games({'2':(dict(early,state='in'),None)},now)==[]
+check_schedule(dict(games=[late],skipped_game_ids=['2']),{'1':late,'2':early})
+try: check_schedule(dict(games=[late]),{'1':late,'2':early})
+except ValueError: pass
+else: raise AssertionError('Unexplained schedule change accepted')
+
+with TemporaryDirectory() as root:
+    old=dict(id='old',date='2026-12-25',saved='2026-12-25T12:00Z',projection=19,season=18,line=18)
+    future=dict(old,id='today',date=snap['target'])
+    scores={'old':0,'today':100}
+    records=[dict(old,saved='2026-12-25T13:00Z',line=21),old,future]
+    model=nba_market.fit(records,scores,snap['target'])
+    assert model==nba_market.fit([old],scores,snap['target']) and model['n']==1
+    folder=Path(root)/old['date']
+    folder.mkdir()
+    (folder/'test.json').write_text(json.dumps(dict(date=old['date'],rows=records[:2])))
+    trial_snap=dict(snap,forecasts=[dict(p,minutes_rate_prediction=24)],games=[early,late])
+    calls.clear()
+    study=collect(trial_snap,'sha',root,'fixture',fake,lambda:now,scores=scores)
+    assert calls==['','/abc/odds']
+    saved=study['records'][-1]
+    assert saved['market']['side']==-1 and saved['market']['under']==105
+    assert saved['side']==saved['shadow']['side']==1
+    assert saved['market']['through']==old['date']
+    assert collect(trial_snap,'sha',root,'',clock=lambda:now)['records']==study['records']
+print('Partial schedule, locked triples and historical cutoff checks passed')

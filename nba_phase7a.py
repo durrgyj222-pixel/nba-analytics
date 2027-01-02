@@ -23,21 +23,50 @@ import nba_phase6c as p6c
 
 from nba_phase7b import enrich
 
+def open_games(schedule, stamp):
+    return [g for g, _ in schedule.values()
+            if g['state']=='pre' and not g['completed'] and p6.utc(g['tipoff_utc'])>stamp]
+
+
+def any_open(target):
+    schedule,_=p6.get_slate(target)
+    return bool(open_games(schedule,p6.now()))
+
+
+def check_schedule(snap, current):
+    # Older snapshots covered the full schedule. New ones may omit closed games.
+    included={g['game_id'] for g in snap['games']}
+    skipped=set(snap.get('skipped_game_ids',[]))
+    if included & skipped or set(current)!=included | skipped:
+        raise ValueError('Slate changed')
+    for g in snap['games']:
+        if any(current[g['game_id']][k]!=g[k] for k in ('home_id','away_id','tipoff_utc')):
+            raise ValueError('Schedule changed')
+
+
 def capture(target):
     p6.OUT.mkdir(parents=True,exist_ok=True); path=p6.OUT/f'forecast_{target}.json'
     if path.exists(): raise ValueError('Snapshot already exists; keep original for honest tracking: '+str(path))
     rows,hashes,unsettled,ng,end=p6.load_history(target)
-    schedule,skipped=p6.get_slate(target); games=[g for g,e in schedule.values()]
-    p6.pregame(games,p6.now())
+    schedule,skipped=p6.get_slate(target)
+    start=p6.now(); games=open_games(schedule,start)
+    p6.pregame(games,start)
     injuries,istamp,note=p4.load_injuries()
     preds=p6.make_rows(rows,games,target,injuries)
     if not preds: raise ValueError('No eligible historical candidate players')
     if set(r['game_id'] for r in preds)!=set(g['game_id'] for g in games): raise ValueError('At least one game has no historical candidates')
     model=enrich(rows,games,target,preds,injuries)
     print("PHASE 8 VALIDATION",json.dumps(model,ensure_ascii=True))
-    stamp=p6.now(); p6.pregame(games,stamp)
+    # Training can cross a tipoff. Keep only games still open at capture.
+    stamp=p6.now()
+    games=[g for g in games if p6.utc(g['tipoff_utc'])>stamp]
+    p6.pregame(games,stamp)
+    included={g['game_id'] for g in games}
+    preds=[r for r in preds if r['game_id'] in included]
+    omitted=sorted(set(schedule)-included)
+    if omitted: print('Skipped closed games:',omitted)
     if istamp and p6.utc(istamp)>stamp: raise ValueError('Future injury snapshot')
-    payload=dict(model=model,version='6a-v1',target=str(target),captured_utc=stamp.isoformat(),history_end=str(end),history_games=ng,unsettled_history=unsettled,input_hashes=hashes,injury_capture_utc=istamp,excluded_event_types=skipped,games=games,forecasts=preds)
+    payload=dict(model=model,version='6a-v1',target=str(target),captured_utc=stamp.isoformat(),history_end=str(end),history_games=ng,unsettled_history=unsettled,input_hashes=hashes,injury_capture_utc=istamp,excluded_event_types=skipped,skipped_game_ids=omitted,games=games,forecasts=preds)
     # Exclusive create: never overwrite an existing p6.pregame record.
     with path.open('x',encoding='utf-8') as f: json.dump(payload,f,ensure_ascii=False,indent=2,allow_nan=False)
 
@@ -179,7 +208,7 @@ def main():
     if not (root/str(p6c.SEED_DATE)).exists():
         raw,snap,sha=p6c.checked_seed(seed,p6c.SEED_DATE)
         store(root,raw,dict(target=str(p6c.SEED_DATE),sha256=sha,captured_utc=snap['captured_utc'],origin='original local capture (timestamp not independently attested)'))
-    target=display_date(root,today,a.date,p6c.eligible)
+    target=display_date(root,today,a.date,any_open)
     folder=root/str(target)
     # Keep the original Phase 7 capture intact on migration day.
     legacy=folder.exists() and 'method' not in load(folder)[1].get('model',{})
@@ -196,12 +225,9 @@ def main():
             write_once(folder/'forecast.json',raw)
             write_once(folder/'manifest.json',json_bytes(manifest))
         else: store(root,raw,manifest)
-    # Verify target slate remains unchanged and pregame before display.
+    # Check identity. Games closing after capture stay visible but cannot get lines.
     schedule,_=p6.get_slate(target);current={gid:g for gid,(g,e) in schedule.items()}
-    if set(current)!=set(g['game_id'] for g in snap['games']): raise ValueError('Slate changed')
-    for g in snap['games']:
-        if any(current[g['game_id']][k]!=g[k] for k in ('home_id','away_id','tipoff_utc')): raise ValueError('Schedule changed')
-    if not reused: p6.pregame(list(current.values()),p6.now())
+    check_schedule(snap,current)
     results=[];pending=[];line_scores={}
     for folder in sorted(root.iterdir()):
         if not folder.is_dir(): continue
@@ -220,7 +246,6 @@ def main():
         result['forecast_sha256']=mm['sha256'];write_once(gp,json_bytes(result));results.append(result)
         line_scores.update(line_results(ss,result))
         print('GRADED:',dt,result['graded'],'/',result['candidates'])
-    if not reused: p6.pregame(list(current.values()),p6.now())
     path=p4.SITE/'index.html'; data=p6b.read_dashboard(path)
     data['closed_games']=[gid for gid,g in current.items()
         if g['completed'] or g['state']!='pre' or p6.utc(g['tipoff_utc'])<=p6.now()]

@@ -9,7 +9,12 @@
 #lines select{width:100%}#lines p{font-size:14px}#lines small{display:block}
 #receipt{color:var(--accent)}#lines .scroll{max-height:55vh}
 </style>
-<h2>Automatic line study</h2>
+<h2>Three-model comparison</h2>
+<p class="muted" id="modelNote"></p>
+<div class="scroll"><table><thead><tr><th>Same first line</th><th>W–L</th><th>Hit rate</th><th>Mean absolute error</th><th>Bias</th><th>Pending</th></tr></thead><tbody id="modelResults"></tbody></table></div>
+<p class="muted">Only observations captured with all three models count here. Error and bias use points scored by players who played. Negative bias means predictions ran low. V3 estimates the difference from the line using earlier results. Its confidence is still uncalibrated.</p>
+<details><summary>Today’s locked projections</summary><div class="scroll"><table><thead><tr><th>Player</th><th>First line</th><th>V1 · Original</th><th>V2 · Minutes</th><th>V3 · Market</th></tr></thead><tbody id="modelPicks"></tbody></table></div></details>
+<h2>Automatic line study · V1</h2>
 <p id="autoState" class="muted">Checking feed status…</p>
 <div class="grid" id="autoStats"></div>
 <p id="autoEvidence"></p>

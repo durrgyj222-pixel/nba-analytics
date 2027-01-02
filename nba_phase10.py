@@ -7,6 +7,7 @@ from urllib.request import build_opener,HTTPRedirectHandler
 from urllib.error import HTTPError
 import json,os,re,unicodedata
 from nba_phase6a import utc
+import nba_market
 
 BOOK='draftkings'
 TEAM_NAMES="""ATL Atlanta Hawks
@@ -75,7 +76,7 @@ def minutes_blend(row, line, widths, prices):
                 under=prices['Under'] if side < 0 else None)
 
 
-def extract(event,game,snap,now):
+def extract(event,game,snap,now,market_model=None):
     if not matches(event,game) or not utc(snap['captured_utc'])<=now<min(utc(game['tipoff_utc']),utc(event['commence_time'])):
         return []
     players=defaultdict(list)
@@ -110,6 +111,8 @@ def extract(event,game,snap,now):
         shadow=minutes_blend(r,line,widths,prices)
         if shadow is not None:
             result[-1]['shadow']=shadow
+        if market_model is not None:
+            result[-1]['market']=nba_market.predict(market_model,result[-1],prices)
     return result
 
 class NoRedirect(HTTPRedirectHandler):
@@ -138,7 +141,7 @@ def request(key,suffix=''):
     with build_opener(NoRedirect).open(url,timeout=8) as response:
         return json.load(response),int(response.headers.get('x-requests-remaining','0'))
 
-def collect(snap,sha,archive,key,fetch=request,clock=lambda:datetime.now(timezone.utc),refresh=False):
+def collect(snap,sha,archive,key,fetch=request,clock=lambda:datetime.now(timezone.utc),refresh=False,scores=None):
     archive=Path(archive)
     records=[];locked=set()
     for p in sorted(archive.glob('*/*.json')):
@@ -147,6 +150,7 @@ def collect(snap,sha,archive,key,fetch=request,clock=lambda:datetime.now(timezon
             if saved['hash']!=sha:raise ValueError('Mismatched forecast version')
             locked.add(saved['game'])
         records.extend(saved['rows'])
+    model=nba_market.fit(records,scores or {},snap["target"])
     pending=[g for g in snap['games'] if (refresh or g['game_id'] not in locked) and g['game_id'] not in snap.get('closed_games',[]) and clock()<utc(g['tipoff_utc'])]
     def status(note):
         first={};latest={}
@@ -170,7 +174,7 @@ def collect(snap,sha,archive,key,fetch=request,clock=lambda:datetime.now(timezon
             if clock()>=min(utc(g['tipoff_utc']),utc(event['commence_time'])):continue
             payload,quota=fetch(key,'/'+eid+'/odds')
             if payload.get('id')!=eid:continue
-            rows=extract(payload,g,snap,clock())
+            rows=extract(payload,g,snap,clock(),model)
             if not rows:continue
             saved=dict(date=snap['target'],game=gid,book=BOOK,hash=sha,rows=rows)
             folder=archive/snap['target'];folder.mkdir(exist_ok=True,parents=True)
@@ -192,7 +196,7 @@ if __name__=='__main__':
     # Closed games stay visible with their original lines, but cannot get new lines.
     snapshot=dict(data['forecast_snapshot'],closed_games=data.get('closed_games',[]))
     sample=collect(snapshot,data['forecast_sha256'],'nba_history_store/history_lines',
-                   os.environ.get('ODDS_API_KEY','').strip(),refresh=os.getenv('REFRESH_OPEN')=='yes')
+                   os.environ.get('ODDS_API_KEY','').strip(),scores=data['line_scores'],refresh=os.getenv('REFRESH_OPEN')=='yes')
     print('Line study:',sample['note'],'Games:',sample['covered'],'of',sample['games'])
     page=path.read_text()
     marker='id="payload" type="application/json">'
